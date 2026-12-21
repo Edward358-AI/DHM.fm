@@ -1,0 +1,6 @@
+.env*
+!.env.example
+local/
+node_modules/
+*.db
+data/
