@@ -12,8 +12,13 @@ When they disagree: DESIGN.md wins on anything a person sees (pages, URLs, wordi
 
 ## What to build now
 
-- **Tasks 1 to 6** of the build plan, in order.
-- **Not Task 7 or 8 yet.** They are marked NOT READY until the plan is updated to match DESIGN.md. Stop after Task 6 and report.
+The build plan covers DESIGN.md as of 2026-12-21. Build it in order, with two stops:
+
+1. **Tasks 1 to 7** (all data, no UI). Stop and report to the owner.
+2. After the owner says go: **Tasks 8 to 12**, up to and including Task 12 step 7. Stop and report.
+3. Task 12 steps 8 and 9 (deploy, live check) are the owner's.
+
+For anything visual, run `npm run demo` (made-up data, no Spotify needed) and look at it at 320, 375, 768 and 1280 px wide, dark and light, against the matching DESIGN.md section.
 
 ## How to work
 
@@ -21,7 +26,8 @@ When they disagree: DESIGN.md wins on anything a person sees (pages, URLs, wordi
 - One task at a time. For each step in the plan: write the failing test, run it and see it fail, write the code, run it and see it pass. Then `npm test` and `npm run typecheck` must both pass before the task's commit. Tick the step's checkbox in the plan file.
 - The plan's header line about "superpowers" sub-skills is for Claude. Ignore it; this section is the workflow.
 - Never change a counting rule, a constant or a test's expected value to make a test pass. If a rule looks wrong, stop and ask.
-- Keep it small. No frameworks. Dependencies are `fflate` (runtime), `typescript` and `@types/node` (dev). Ask before adding anything else.
+- Keep it small. No frameworks, no bundler. Dependencies are `fflate` (runtime), `typescript` and `@types/node` (dev). Ask before adding anything else. The one-off tools the plan names (`npm pack` for the fonts, `npx @resvg/resvg-js-cli` for the icon PNGs) are used once and never added to package.json.
+- Browser code lives in `public/js` as plain ES modules. Keep pure helpers (no DOM) exported so `node:test` can test them.
 
 ## Commands
 
@@ -30,6 +36,7 @@ npm install
 npm test            # node --test "test/**/*.test.ts"
 npm run typecheck   # tsc --noEmit
 npm start           # needs a filled .env
+npm run demo        # made-up data on http://127.0.0.1:8787, no Spotify (from Task 9)
 ```
 
 Tests that touch day boundaries set `process.env.TZ = 'UTC'` before opening the database.
@@ -40,7 +47,8 @@ Tests that touch day boundaries set `process.env.TZ = 'UTC'` before opening the 
 - Database: built-in `node:sqlite` (`DatabaseSync`). Times are epoch milliseconds, durations are milliseconds.
 - Music only: ignore podcast episodes, ads and local files.
 - Stats queries ignore plays where `superseded_by IS NOT NULL`.
-- Every name rendered into HTML goes through `escapeHtml`; every duration shown goes through `formatDhm`.
+- Every name rendered into HTML goes through `escapeHtml`. Totals use `formatDhm`, single plays and track lengths use `formatClock`, estimated time gets `≈`.
+- The database says `backstop`; everything a person sees says `Estimated`. Wording comes from DESIGN.md § Copy, exactly.
 
 ## Privacy and secrets
 
