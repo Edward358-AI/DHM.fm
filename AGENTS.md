@@ -4,30 +4,22 @@ Instructions for coding agents building DHM.fm, a self-hosted Spotify listening 
 
 ## Read first
 
-1. [PLAN.md](PLAN.md): what DHM.fm is and why. The spec.
-2. [docs/superpowers/plans/2026-12-20-dhm-phase1.md](docs/superpowers/plans/2026-12-20-dhm-phase1.md): the build plan. Tasks, exact interfaces, schema, counting rules, tests.
-3. [DESIGN.md](DESIGN.md): the UI. Pages, URLs, ranges, components, copy, colors, type.
+1. [TASKS.md](TASKS.md): who is doing what. Read it right after this file, every session.
+2. [PLAN.md](PLAN.md): what DHM.fm is and why. The spec.
+3. [docs/superpowers/plans/2026-12-20-dhm-phase1.md](docs/superpowers/plans/2026-12-20-dhm-phase1.md): the build plan. Steps, exact interfaces, schema, counting rules, tests.
+4. [DESIGN.md](DESIGN.md): the UI. Pages, URLs, ranges, components, copy, colors, type.
 
-When they disagree: DESIGN.md wins on anything a person sees (pages, URLs, wording, look). The build plan wins on data, counting rules and interfaces. PLAN.md wins on goals. If a disagreement changes what gets built, stop and ask the owner instead of picking one.
-
-## What to build now
-
-The build plan covers DESIGN.md as of 2026-12-21. Build it in order, with two stops:
-
-1. **Tasks 1 to 7** (all data, no UI). Stop and report to the owner.
-2. After the owner says go: **Tasks 8 to 12**, up to and including Task 12 step 7. Stop and report.
-3. Task 12 steps 8 and 9 (deploy, live check) are the owner's.
-
-For anything visual, run `npm run demo` (made-up data, no Spotify needed) and look at it at 320, 375, 768 and 1280 px wide, dark and light, against the matching DESIGN.md section.
+When they disagree: DESIGN.md wins on anything a person sees (pages, URLs, wording, look). The build plan wins on data, counting rules and interfaces. PLAN.md wins on goals. If a disagreement changes what gets built, stop and ask the maintainer instead of picking one.
 
 ## How to work
 
-- Work on branch `phase1`. Don't commit to `main`, don't push, don't deploy. The owner reviews and merges.
+- Work on branch `phase1`. Don't commit to `main`, don't push, don't deploy. The maintainer reviews and merges.
 - One task at a time. For each step in the plan: write the failing test, run it and see it fail, write the code, run it and see it pass. Then `npm test` and `npm run typecheck` must both pass before the task's commit. Tick the step's checkbox in the plan file.
 - The plan's header line about "superpowers" sub-skills is for Claude. Ignore it; this section is the workflow.
 - Never change a counting rule, a constant or a test's expected value to make a test pass. If a rule looks wrong, stop and ask.
 - Keep it small. No frameworks, no bundler. Dependencies are `fflate` (runtime), `typescript` and `@types/node` (dev). Ask before adding anything else. The one-off tools the plan names (`npm pack` for the fonts, `npx @resvg/resvg-js-cli` for the icon PNGs) are used once and never added to package.json.
 - Browser code lives in `public/js` as plain ES modules. Keep pure helpers (no DOM) exported so `node:test` can test them.
+- For anything visual, run `npm run demo` (made-up data, no Spotify needed) and look at it at 320, 375, 768 and 1280 px wide, dark and light, against the matching DESIGN.md section.
 
 ## Commands
 
@@ -53,10 +45,7 @@ Tests that touch day boundaries set `process.env.TZ = 'UTC'` before opening the 
 ## Privacy and secrets
 
 - Never commit `.env`, `data/`, `local/`, listening data, tokens, server names, tailnet names or IP addresses. `.env.example` holds placeholders only.
-- `local/` is the owner's private notes. Read it only when a task needs it; never copy from it into tracked files.
-- Never type or paste Spotify secrets or passwords. The owner fills in `.env`.
+- `local/` is the maintainer's private notes. Read it only when a task needs it; never copy from it into tracked files.
+- Never type or paste Spotify secrets or passwords. The maintainer fills in `.env`.
 - Tests never call Spotify. Use fake `fetch` and fake clocks as the plan describes.
-
-## Owner-only steps
-
-Creating the Spotify developer app, filling in `.env`, logging in at `/login`, requesting the Spotify data export, deploying to the server.
+- Only the maintainer creates the Spotify developer app, fills in `.env`, connects Spotify, requests the data export and deploys to the server.
