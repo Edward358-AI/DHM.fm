@@ -8,7 +8,6 @@ import {
   ACCURACY_DATA,
   DATA_PAGE_SAMPLE,
   getCustomRangeData,
-  getRecentPlaysForRange,
   getTopLists,
   getNowPlayingState,
   getTrackData,
@@ -435,12 +434,13 @@ function renderHome() {
 
   const ov = loadSectionState('overview', '30d', prefs.unit, true);
   const topState = loadSectionState('top', '30d', prefs.unit, false);
-  const recState = loadSectionState('recent', 'all', prefs.unit, false);
-  const sections = { overview: ov, top: topState, recent: recState };
+  const savedRecUnit = localStorage.getItem('dhm_recent_unit');
+  let recUnit = savedRecUnit && VALID_UNITS.has(savedRecUnit) ? savedRecUnit : prefs.unit;
+  const sections = { overview: ov, top: topState };
 
   const ovPrefs = { ...prefs, unit: ov.unit };
   const topPrefs = { ...prefs, unit: topState.unit };
-  const recPrefs = { ...prefs, unit: recState.unit };
+  const recPrefs = { ...prefs, unit: recUnit };
 
   const captionFor = (st) => (st.range === 'custom' ? formatRangeDates(st.from, st.to, prefs) : rangeCaption(st.range));
 
@@ -459,7 +459,7 @@ function renderHome() {
     return raw;
   };
 
-  const getRecentRows = () => (isEmpty ? [] : getRecentPlaysForRange(recState.range, recState.from, recState.to));
+  const getRecentRows = () => (isEmpty ? [] : RECENT_PLAYS);
 
   const renderInner = () => {
     const ovBundle = getRangeBundle(ov);
@@ -530,20 +530,15 @@ function renderHome() {
           <div data-top-panel="albums"${activeTab !== 'albums' ? ' hidden' : ''}>${rankedList(lists.albums, 'albums', topPrefs)}</div>
         </section>
         <section class="section" data-dash-panel="recent" aria-labelledby="recent-heading">
-          <div class="mobile-controls mobile-only">
-            ${rangeSelect(recState.range, 'recent')}
-            ${unitSelect(recState.unit, 'recent')}
-          </div>
           <div class="section-head">
             <div class="section-head-main">
               <h2 id="recent-heading" class="section-title">Recent plays</h2>
               <div class="section-inline-controls desktop-only-inline">
-                ${rangeSelect(recState.range, 'recent', 'select select--quiet')}
-                ${unitSelect(recState.unit, 'recent', 'select select--quiet')}
+                ${unitSelect(recUnit, 'recent', 'select select--quiet')}
               </div>
             </div>
+            <div class="mobile-only">${unitSelect(recUnit, 'recent')}</div>
           </div>
-          ${customRangeBar(recState.from, recState.to, recState.range !== 'custom', 'recent')}
           <div data-recent-list>${recentPlays(recentSlice, recPrefs, NOW)}</div>
           ${showMoreRecent}
         </section>
@@ -678,14 +673,10 @@ function renderHome() {
     };
 
     const applyRecent = () => {
-      persistSection('recent');
-      syncCustomVisibility('recent');
-      syncSelects('recent');
-      recentShown = 20;
+      localStorage.setItem('dhm_recent_unit', recUnit);
+      document.querySelectorAll('[data-unit-select="recent"]').forEach((el) => { el.value = recUnit; });
       const all = getRecentRows();
       document.querySelector('[data-recent-list]').innerHTML = recentPlays(all.slice(0, recentShown), recPrefs, NOW);
-      const moreBtn = document.querySelector('[data-more-recent]');
-      if (moreBtn) moreBtn.hidden = recentShown >= all.length;
     };
 
     wireSegmented(document.querySelector('[data-seg="range"]'), (btn) => {
@@ -695,7 +686,7 @@ function renderHome() {
       applyOverview(true);
     });
 
-    for (const [sec, applyFn] of [['overview', () => applyOverview(true)], ['top', applyTop], ['recent', applyRecent]]) {
+    for (const [sec, applyFn] of [['overview', () => applyOverview(true)], ['top', applyTop]]) {
       const st = sections[sec];
       document.querySelectorAll(`[data-range-select="${sec}"]`).forEach((sel) => {
         sel.addEventListener('change', (e) => {
@@ -758,8 +749,8 @@ function renderHome() {
     document.querySelectorAll('[data-unit-select="recent"]').forEach((sel) => {
       sel.addEventListener('change', (e) => {
         const u = e.target.value;
-        if (!VALID_UNITS.has(u) || u === recState.unit) return;
-        recState.unit = u;
+        if (!VALID_UNITS.has(u) || u === recUnit) return;
+        recUnit = u;
         recPrefs.unit = u;
         applyRecent();
       });

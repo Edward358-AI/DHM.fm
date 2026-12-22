@@ -407,46 +407,6 @@ export const RECENT_PLAYS = (() => {
   return rows;
 })();
 
-export function getRecentPlaysForRange(range, fromIso, toIso) {
-  if (range === 'all') return RECENT_PLAYS;
-  if (range === 'today') return RECENT_PLAYS.filter((r) => r.startedAt >= DAY_START);
-  if (range === '7d') return RECENT_PLAYS.filter((r) => r.startedAt >= NOW - 7 * DAY);
-  if (range === '30d') return RECENT_PLAYS.filter((r) => r.startedAt >= NOW - 30 * DAY);
-  if (range === '12m') return RECENT_PLAYS.filter((r) => r.startedAt >= NOW - 365 * DAY);
-  const fromStart = parseIsoDay(fromIso);
-  const toStart = parseIsoDay(toIso);
-  if (fromStart === null || toStart === null || fromStart > toStart) return [];
-  const inRange = RECENT_PLAYS.filter((r) => r.startedAt >= fromStart && r.startedAt < toStart + DAY);
-  if (inRange.length) return inRange;
-  const nDays = Math.round((toStart - fromStart) / DAY) + 1;
-  const span = Math.max(HOUR, nDays * DAY - 2 * HOUR);
-  const count = Math.min(24, Math.max(6, nDays * 3));
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const t = ALL_TRACKS[(i * 5 + nDays) % ALL_TRACKS.length];
-    const startedAt = toStart + 21 * HOUR - Math.round((i / Math.max(1, count - 1)) * span);
-    const isShort = i % 9 === 4;
-    const msPlayed = isShort ? 19_000 : Math.max(60_000, t.trackMs - (i % 3) * 12_000);
-    const src = startedAt < Date.UTC(2026, 10, 22) ? 'import' : 'live';
-    out.push({
-      id: 2000 - i,
-      trackId: t.id,
-      trackName: t.track,
-      artistName: t.artist,
-      albumName: t.album,
-      startedAt,
-      endedAt: startedAt + msPlayed,
-      msPlayed,
-      trackMs: src === 'import' && i % 2 === 0 ? null : t.trackMs,
-      source: src,
-      skipped: isShort,
-      offline: false,
-      shuffle: i % 4 === 0,
-    });
-  }
-  return out;
-}
-
 export function getNowPlayingState(stateName) {
   const base = {
     trackId: 't-lantern',

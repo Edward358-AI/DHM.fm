@@ -477,7 +477,7 @@ Plan: total listening time, now playing, recent plays, top tracks/artists/albums
 └─────────────────────────────┘
 ```
 
-Switching to `Top` or `Recent` shows that list immediately at the top without scrolling past the counter. `Overview` (default `30d`), `Top` (default `30d`), and `Recent` (default `All time`) each have independent `Time range` and `Units` dropdowns at the top of their tab.
+Switching to `Top` or `Recent` shows that list immediately at the top without scrolling past the counter. `Overview` (default `30d`) and `Top` (default `30d`) each have independent `Time range` and `Units` dropdowns at the top of their tab; `Recent` always shows the chronological play stream with a `Units` dropdown beside its heading.
 
 **Desktop**
 
@@ -492,7 +492,7 @@ Switching to `Top` or `Recent` shows that list immediately at the top without sc
 │ │ │0 │0 │6 │d│0 │4 │h│1 │3 │m│   │    ━━━━━━━━━━━━━━━━━━━━━━━━━━  │ │
 │ │ └──┴──┴──┘ └──┴──┘ └──┴──┘ │   │  2 …                           │ │
 │ │ Last 30 days   d h m h m m │   │                                │ │
-│ │ 2,431 streams, 64 short    │   │ Recent plays  All time▾ d h m▾ │ │
+│ │ 2,431 streams, 64 short    │   │ Recent plays  d h m▾           │ │
 │ │ ████████████████████▓▓░    │   │ Today                   1h 42m │ │
 │ │ Import  Live  Estimated    │   │ 14:02 Lantern Hours       3:42 │ │
 │ │ ▂▃▅▂▇▆▃▁▂▅▃▁▂▆▇▅▃▂▁▃▅▆▄▃▂█ │   │       Mira Okafor      of 4:31 │ │
@@ -505,7 +505,7 @@ Switching to `Top` or `Recent` shows that list immediately at the top without sc
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-The rail stays put (`position: sticky; top: 64px`) while the content scrolls, so the total and the live state are always in view. `Overview`, `Top`, and `Recent plays` keep independent `Time range` and `Units` controls: `Overview` keeps the hero segmented switch and inline unit toggle on the rail, while `Top` and `Recent plays` place quiet borderless inline dropdowns beside their section headings (opening an inline `From` / `To` row under that section only when `Custom…` is picked).
+The rail stays put (`position: sticky; top: 64px`) while the content scrolls, so the total and the live state are always in view. `Overview` and `Top` keep independent `Time range` and `Units` controls (`Overview` keeps the hero segmented switch and inline unit toggle on the rail, while `Top` places quiet borderless inline dropdowns beside its section heading and opens an inline `From` / `To` row when `Custom…` is picked), while `Recent plays` keeps only a quiet `Units` dropdown beside its heading.
 
 **Empty Home** (connected, nothing imported, nothing played yet): counter at all zeros, then:
 `Counting since 14:02 today. Import your Spotify history to fill in the years before.` with `Import history` (secondary button, goes to Data → Import). Lists show one line each: `Nothing played in this range yet`.
