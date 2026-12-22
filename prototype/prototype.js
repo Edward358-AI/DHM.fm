@@ -181,54 +181,79 @@ function wireSourceSheet() {
   });
 }
 
-function wireScrub(container, readout, itemSelector, onIndex, onDone) {
+let docScrubAbort = null;
+
+function wireScrub(container, readout, stepper, itemSelector, onIndex, onDone) {
   if (!container || !readout) return;
   const items = [...container.querySelectorAll(itemSelector)];
   if (!items.length) return;
+  docScrubAbort?.abort();
+  docScrubAbort = new AbortController();
+
   let activeIdx = -1;
+  let pinned = false;
   let dragging = false;
+  let moved = false;
   let startX = 0;
   let startY = 0;
   let lockedAxis = null;
 
-  const setIdx = (idx) => {
+  const prevBtn = stepper?.querySelector('[data-step="-1"]');
+  const nextBtn = stepper?.querySelector('[data-step="1"]');
+
+  const syncStepper = () => {
+    if (!stepper) return;
+    stepper.hidden = !pinned || activeIdx < 0;
+    if (prevBtn) prevBtn.disabled = activeIdx <= 0;
+    if (nextBtn) nextBtn.disabled = activeIdx >= items.length - 1;
+  };
+
+  const setIdx = (idx, pin = pinned) => {
     const clamped = Math.max(0, Math.min(items.length - 1, idx));
-    if (clamped === activeIdx) return;
-    if (activeIdx >= 0) items[activeIdx].classList.remove('bar--active', 'is-active');
-    activeIdx = clamped;
-    const item = items[activeIdx];
-    item.classList.add('bar--active', 'is-active');
-    container.setAttribute('aria-valuenow', String(activeIdx));
-    readout.textContent = item.dataset.label || '';
-    onIndex(item, activeIdx);
+    pinned = pin;
+    if (clamped !== activeIdx) {
+      if (activeIdx >= 0) items[activeIdx].classList.remove('bar--active', 'is-active');
+      activeIdx = clamped;
+      const item = items[activeIdx];
+      item.classList.add('bar--active', 'is-active');
+      container.classList.add('has-active');
+      container.setAttribute('aria-valuenow', String(activeIdx));
+      readout.textContent = item.dataset.label || '';
+      onIndex(item, activeIdx);
+    }
+    syncStepper();
   };
 
   const clear = () => {
     if (activeIdx >= 0) items[activeIdx].classList.remove('bar--active', 'is-active');
     activeIdx = -1;
+    pinned = false;
     dragging = false;
+    moved = false;
     lockedAxis = null;
+    container.classList.remove('has-active');
     readout.innerHTML = '&nbsp;';
+    syncStepper();
     onDone();
   };
 
   const indexFromClientX = (clientX) => {
     const rect = container.getBoundingClientRect();
     const ratio = (clientX - rect.left) / Math.max(1, rect.width);
-    return Math.floor(ratio * items.length);
+    return Math.max(0, Math.min(items.length - 1, Math.floor(ratio * items.length)));
   };
 
   container.addEventListener('pointerdown', (e) => {
     dragging = true;
+    moved = false;
     startX = e.clientX;
     startY = e.clientY;
     lockedAxis = e.pointerType === 'mouse' ? 'x' : null;
-    if (lockedAxis === 'x') setIdx(indexFromClientX(e.clientX));
   });
 
   container.addEventListener('pointermove', (e) => {
     if (!dragging && e.pointerType === 'mouse') {
-      setIdx(indexFromClientX(e.clientX));
+      if (!pinned) setIdx(indexFromClientX(e.clientX), false);
       return;
     }
     if (!dragging) return;
@@ -237,24 +262,59 @@ function wireScrub(container, readout, itemSelector, onIndex, onDone) {
       const dy = Math.abs(e.clientY - startY);
       if (dx + dy < 6) return;
       lockedAxis = dx >= dy ? 'x' : 'y';
-      if (lockedAxis === 'x') container.setPointerCapture?.(e.pointerId);
+      if (lockedAxis === 'x') {
+        moved = true;
+        container.setPointerCapture?.(e.pointerId);
+      }
     }
-    if (lockedAxis === 'x') setIdx(indexFromClientX(e.clientX));
+    if (lockedAxis === 'x') {
+      if (Math.abs(e.clientX - startX) >= 6) moved = true;
+      if (moved) setIdx(indexFromClientX(e.clientX), true);
+    }
   });
 
-  container.addEventListener('pointerup', clear);
-  container.addEventListener('pointercancel', clear);
-  container.addEventListener('pointerleave', (e) => {
-    if (e.pointerType === 'mouse' && !dragging) clear();
+  container.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    const axis = lockedAxis;
+    lockedAxis = null;
+    if (axis === 'y') return;
+    const idx = indexFromClientX(e.clientX);
+    if (!moved) {
+      if (pinned && idx === activeIdx) clear();
+      else setIdx(idx, true);
+    } else {
+      setIdx(activeIdx >= 0 ? activeIdx : idx, true);
+    }
   });
+
+  container.addEventListener('pointercancel', () => {
+    dragging = false;
+    lockedAxis = null;
+  });
+
+  container.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse' && !dragging && !pinned) clear();
+  });
+
+  stepper?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-step]');
+    if (!btn) return;
+    const step = Number(btn.dataset.step);
+    if (step === 0) clear();
+    else setIdx((activeIdx >= 0 ? activeIdx : 0) + step, true);
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    if (pinned && !e.target.closest('.bars-wrap, .comp-chart-wrap')) clear();
+  }, { signal: docScrubAbort.signal });
 
   container.addEventListener('keydown', (e) => {
     const cur = activeIdx >= 0 ? activeIdx : items.length - 1;
-    if (e.key === 'ArrowRight') { e.preventDefault(); setIdx(cur + 1); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); setIdx(cur - 1); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); setIdx(cur + 1, true); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); setIdx(cur - 1, true); }
     else if (e.key === 'Escape') { clear(); }
   });
-  container.addEventListener('blur', clear);
 }
 
 function setLiveFavicon(active) {
@@ -745,9 +805,11 @@ function renderHome() {
     const wireBars = () => {
       const bars = document.querySelector('[data-bars]');
       const readout = document.querySelector('[data-bars-readout]');
+      const stepper = document.querySelector('[data-bars-stepper]');
       wireScrub(
         bars,
         readout,
+        stepper,
         '[data-bar-idx]',
         (item) => {
           const ms = Number(item.dataset.ms || 0);
@@ -1211,6 +1273,7 @@ function renderAccuracy() {
   wireScrub(
     document.querySelector('[data-comp-bars]'),
     document.querySelector('[data-comp-readout]'),
+    document.querySelector('[data-comp-stepper]'),
     '[data-comp-idx]',
     () => {},
     () => {},

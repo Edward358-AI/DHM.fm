@@ -270,8 +270,8 @@ A small bar chart under the source strip: the counter's total, split over time.
 | All time | one per year |
 | Custom | 24 hours (1 day), daily (≤ 90 days), or monthly (> 90 days) |
 
-- Height 48, gap 2, radius 2. Bars `--text-3`; the current hour/day/month in `--amber`. No axis labels except first and last under the ends (`Nov 21`, `Today`) in 13px `--text-3`.
-- **Scrub:** drag across the bars (mouse or touch) and the counter swaps instantly to that bar's value with a label above the bar (`Thu, Dec 17   3h 12m`). Release and the counter rolls back to the range total. On touch, scrubbing starts only on a horizontal drag, so vertical page scroll keeps working (`touch-action: pan-y`). Keyboard: arrows move bar by bar when the chart is focused.
+- Height 60 on phone, 48 on tablet/desktop; gap 2, radius 2. Bars `--text-3`; the current hour/day/month in `--amber`. No axis labels except first and last under the ends (`Nov 21`, `Today`) in 13px `--text-3`.
+- **Inspect & scrub:** Hovering on desktop previews each bar and clears on leave. Tapping a bar or scrubbing horizontally on touch pins the selection (dimming unselected bars, locking the counter and label above the chart, and revealing compact `‹` / `›` / `×` controls so narrow bars can be stepped one by one with a thumb). Tap outside, press `×`, or press `Escape` to clear and roll back to the range total. Horizontal drag starts scrubbing without triggering text callouts (`touch-action: pan-y; user-select: none`); keyboard arrows step bar by bar when focused.
 
 ### Now playing
 
@@ -388,7 +388,7 @@ Per day over the overlap: what Spotify exported vs what DHM tracked.
   - **Overcount** (`tracked > export`): solid `--amber` from `export` up to `tracked` (extra time DHM counted).
 - Days off by more than 10% get a small `--text-2` dot above the bar. A quiet 13px legend (`Matched`, `Undercount`, `Overcount`) sits under the date labels.
 - Height 240 desktop, 180 phone. Over 90 days, aggregate to weeks so bars stay ≥ 4px wide. No horizontal scrolling.
-- Scrub like the day bars: label shows `Dec 3   Export 3h 12m   Tracked 3h 05m   −3.6%`.
+- Tap-to-pin, horizontal scrub, and `‹` / `›` / `×` stepper work the same as day bars; label shows `Dec 3   Export 3h 12m   Tracked 3h 05m   −3.6%`.
 - Y-axis: 3 gridlines in `--line`, labels in hours, 13px `--text-3`.
 
 ### Drop zone (import)

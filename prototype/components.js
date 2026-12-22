@@ -362,6 +362,17 @@ function barLabel(bucket, range, prefs, now, bucketMode) {
   return String(new Date(bucket.start).getUTCFullYear());
 }
 
+function chartReadoutBar(readoutAttr, stepperAttr) {
+  return `<div class="chart-readout-row">
+    <div class="bars-readout tnum" ${readoutAttr} aria-live="off">&nbsp;</div>
+    <div class="chart-step-btns" ${stepperAttr} hidden>
+      <button type="button" class="chart-step-btn" data-step="-1" aria-label="Previous bar">‹</button>
+      <button type="button" class="chart-step-btn" data-step="1" aria-label="Next bar">›</button>
+      <button type="button" class="chart-step-btn" data-step="0" aria-label="Clear selection">×</button>
+    </div>
+  </div>`;
+}
+
 export function dayBars(b, range, prefs, now, bucketMode = null) {
   const maxMs = Math.max(1, ...b.map((x) => x.ms));
   const barsHtml = b.map((bucket, idx) => {
@@ -398,7 +409,7 @@ export function dayBars(b, range, prefs, now, bucketMode = null) {
   const srRows = b.map((bucket) => `<tr><td>${escapeHtml(barLabel(bucket, range, prefs, now, bucketMode))}</td><td>${escapeHtml(formatDhm(bucket.ms, prefs.unit, prefs.locale))}</td></tr>`).join('');
 
   return `<div class="bars-wrap">
-    <div class="bars-readout" data-bars-readout aria-live="off">&nbsp;</div>
+    ${chartReadoutBar('data-bars-readout', 'data-bars-stepper')}
     <div class="bars" tabindex="0" role="slider" aria-label="Listening by period" aria-valuemin="0" aria-valuemax="${Math.max(0, b.length - 1)}" aria-valuenow="${Math.max(0, b.length - 1)}" data-bars>
       ${barsHtml}
     </div>
@@ -696,7 +707,7 @@ export function comparisonChart(days, prefs, now) {
   }).join('');
 
   return `<div class="comp-chart-wrap">
-    <div class="bars-readout" data-comp-readout>&nbsp;</div>
+    ${chartReadoutBar('data-comp-readout', 'data-comp-stepper')}
     <div class="comp-plot">
       <div class="comp-grid" aria-hidden="true">
         <div class="comp-grid-line"><span class="comp-grid-label tnum">${maxHours}h</span><span class="comp-grid-rule"></span></div>

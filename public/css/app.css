@@ -1056,21 +1056,77 @@ input, select {
   gap: 6px;
 }
 
+.chart-readout-row {
+  min-height: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+
 .bars-readout {
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 18px;
   font-size: 13px;
   line-height: 18px;
   color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
+}
+
+.comp-chart-wrap .bars-readout {
+  flex: 1 1 190px;
+  white-space: normal;
+  overflow: visible;
+}
+
+.chart-step-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.chart-step-btn {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--ink-2);
+  color: var(--text-1);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease);
+}
+
+.chart-step-btn:hover:not(:disabled) {
+  background: var(--ink-3);
+}
+
+.chart-step-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .bars {
   display: flex;
   align-items: flex-end;
   gap: 2px;
-  height: 48px;
+  height: 60px;
   touch-action: pan-y;
-  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: pointer;
   border-radius: 4px;
   padding-top: 2px;
 }
@@ -1081,6 +1137,11 @@ input, select {
   height: 100%;
   display: flex;
   align-items: flex-end;
+  transition: opacity 140ms var(--ease);
+}
+
+.bars.has-active .bar:not(.bar--active) {
+  opacity: 0.35;
 }
 
 .bar-fill {
@@ -1097,6 +1158,10 @@ input, select {
 
 .bar--active .bar-fill {
   background: var(--text-1);
+}
+
+.bar--active.bar--current .bar-fill {
+  background: var(--amber);
 }
 
 .bars-ends {
@@ -1731,7 +1796,10 @@ input, select {
   height: 100%;
   min-width: 0;
   touch-action: pan-y;
-  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: pointer;
 }
 
 .comp-day {
@@ -1739,6 +1807,22 @@ input, select {
   flex: 1 1 0;
   min-width: 0;
   height: 100%;
+  transition: opacity 140ms var(--ease);
+}
+
+.comp-bars.has-active .comp-day:not(.is-active) {
+  opacity: 0.35;
+}
+
+.comp-day.is-active::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-strong);
+  pointer-events: none;
 }
 
 .comp-base {
@@ -2160,6 +2244,9 @@ dialog.sheet::backdrop {
   }
   .comp-bars {
     gap: 2px;
+  }
+  .bars {
+    height: 48px;
   }
 }
 
