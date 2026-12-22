@@ -245,7 +245,7 @@ Directly under every counter.
 
 - 4px tall, full counter width, radius 2, segments proportional to time.
 - Import: `--text-3`. Live: `--amber`. Estimated: amber diagonal hatch (`repeating-linear-gradient`, 45°, 2px stripes) so it reads as "not solid".
-- Legend below in 13px: label in `--text-3`, value in `--text-2`, items separated by 16px space, wrapping on narrow screens. Segments with zero time stay in the legend (`Import 0m`) so the vocabulary is always visible.
+- Legend below in 13px: label in `--text-3`, value in `--text-2`, items separated by 16px space, wrapping on narrow screens. Segments with zero time stay in the legend (`Import 0m`) so the vocabulary is always visible. Values are allocated to whole minutes by largest remainder so the three numbers always add up to the counter.
 - Tapping the strip opens a short sheet explaining the three sources in one sentence each (see [Copy](#copy)).
 
 ### Range switch

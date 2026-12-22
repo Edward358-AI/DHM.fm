@@ -428,7 +428,7 @@ export function getTrackData(id) {
   const isFeatured = found.id === 't-lantern';
   const totalMs = isFeatured ? (14 * 60 + 9) * MIN : Math.max(12, Math.round(found.trackMs / 4000)) * MIN;
   const est = isFeatured ? 9 * MIN : 0;
-  const imp = Math.floor((totalMs - est) * 0.65);
+  const imp = Math.floor(Math.floor((totalMs - est) / MIN) * 0.65) * MIN;
   const live = totalMs - est - imp;
   const firstPlayed = Date.parse('2021-03-03T19:15:00Z');
   const lastPlayed = Date.parse('2026-12-20T14:02:00Z');
@@ -519,7 +519,7 @@ export function getArtistData(name) {
   const albums = [...albumMap.values()].sort((a, b) => b.ms - a.ms);
   const totalMs = songs.reduce((s, r) => s + r.ms, 0);
   const est = songs.reduce((s, r) => s + r.estimatedMs, 0);
-  const imp = Math.floor((totalMs - est) * 0.72);
+  const imp = Math.floor(Math.floor((totalMs - est) / MIN) * 0.72) * MIN;
   const live = totalMs - est - imp;
   return {
     artistName,
@@ -557,7 +557,7 @@ export function getAlbumData(artist, album) {
   }));
   const totalMs = songs.reduce((s, r) => s + r.ms, 0);
   const est = songs.reduce((s, r) => s + r.estimatedMs, 0);
-  const imp = Math.floor((totalMs - est) * 0.68);
+  const imp = Math.floor(Math.floor((totalMs - est) / MIN) * 0.68) * MIN;
   const live = totalMs - est - imp;
   return {
     artistName,

@@ -213,11 +213,37 @@ export function counter(ms, o) {
   </div>`;
 }
 
+export function sourceMinutes(s) {
+  const keys = ['import', 'live', 'estimated'];
+  const raw = keys.map((k) => Math.max(0, Number(s[k]) || 0));
+  const totalMin = Math.floor((raw[0] + raw[1] + raw[2]) / 60_000);
+  const items = keys.map((k, i) => {
+    const exact = raw[i] / 60_000;
+    const base = Math.floor(exact);
+    return { k, raw: raw[i], base, rem: exact - base };
+  });
+  let leftover = totalMin - items.reduce((sum, x) => sum + x.base, 0);
+  if (leftover > 0) {
+    const ranked = items
+      .filter((x) => x.raw > 0)
+      .sort((a, b) => b.rem - a.rem);
+    for (let i = 0; i < leftover && i < ranked.length; i++) {
+      ranked[i].base += 1;
+    }
+  }
+  return {
+    import: items[0].base,
+    live: items[1].base,
+    estimated: items[2].base,
+  };
+}
+
 export function sourceStrip(s, prefs = { unit: 'dhm', locale: 'en-US' }) {
   const total = s.import + s.live + s.estimated;
   const pct = (v) => (total > 0 ? ((v / total) * 100).toFixed(3) : '0');
-  const fmt = (v) => (v > 0 && v < 60_000 ? '<1m' : formatDhm(v, prefs.unit, prefs.locale));
-  const estLabel = s.estimated > 0 ? `≈${fmt(s.estimated)}` : '0m';
+  const mins = sourceMinutes(s);
+  const fmtMin = (m) => (m === 0 ? '0m' : formatDhm(m * 60_000, prefs.unit, prefs.locale));
+  const estLabel = mins.estimated > 0 ? `≈${fmtMin(mins.estimated)}` : '0m';
 
   return `<div class="source-strip-wrap">
     <button type="button" class="source-strip-btn" data-open-source-sheet aria-label="About listening sources">
@@ -228,8 +254,8 @@ export function sourceStrip(s, prefs = { unit: 'dhm', locale: 'en-US' }) {
       </div>
     </button>
     <div class="source-legend">
-      <span class="source-legend-item"><span class="source-swatch source-seg--import" aria-hidden="true"></span><span class="source-label">Import</span> <span class="source-val">${escapeHtml(fmt(s.import))}</span></span>
-      <span class="source-legend-item"><span class="source-swatch source-seg--live" aria-hidden="true"></span><span class="source-label">Live</span> <span class="source-val">${escapeHtml(fmt(s.live))}</span></span>
+      <span class="source-legend-item"><span class="source-swatch source-seg--import" aria-hidden="true"></span><span class="source-label">Import</span> <span class="source-val">${escapeHtml(fmtMin(mins.import))}</span></span>
+      <span class="source-legend-item"><span class="source-swatch source-seg--live" aria-hidden="true"></span><span class="source-label">Live</span> <span class="source-val">${escapeHtml(fmtMin(mins.live))}</span></span>
       <span class="source-legend-item"><span class="source-swatch source-seg--estimated" aria-hidden="true"></span><span class="source-label">Estimated</span> <span class="source-val">${escapeHtml(estLabel)}</span></span>
     </div>
   </div>`;
