@@ -82,6 +82,7 @@ test('skips podcasts and zero-length plays', () => {
       name: 'Streaming_History_Audio_2024.json',
       bytes: encode([
         row({ spotify_track_uri: null, spotify_episode_uri: 'spotify:episode:ep1' }),
+        row({ spotify_track_uri: 'spotify:local:Artist:Album:Track:180' }),
         row({ ms_played: 0 }),
         row({ ms_played: -5 }),
         row({ spotify_track_uri: 'spotify:track:keep' }),

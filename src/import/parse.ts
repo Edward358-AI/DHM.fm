@@ -99,7 +99,9 @@ export function parseExport(files: { name: string; bytes: Uint8Array }[]): Parse
       const item = raw as Record<string, unknown>;
       const uri = item.spotify_track_uri;
       const msPlayed = item.ms_played;
-      if (typeof uri !== 'string' || typeof msPlayed !== 'number' || msPlayed <= 0) continue;
+      if (typeof uri !== 'string' || !uri.startsWith('spotify:track:') || typeof msPlayed !== 'number' || msPlayed <= 0) {
+        continue;
+      }
       const trackId = uri.split(':')[2];
       if (!trackId) continue;
       const endedAt = typeof item.ts === 'string' ? Date.parse(item.ts) : NaN;

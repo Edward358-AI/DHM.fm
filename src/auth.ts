@@ -33,6 +33,7 @@ export async function handleCallback(
     }
     setSetting(db, 'owner_id', id);
   } catch (err) {
+    client.clearAccessToken();
     if (prevRefresh === undefined) deleteSetting(db, 'refresh_token');
     else setSetting(db, 'refresh_token', prevRefresh);
     throw err;

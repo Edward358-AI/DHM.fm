@@ -135,6 +135,11 @@ export class SpotifyClient {
     );
   }
 
+  clearAccessToken(): void {
+    this.accessToken = null;
+    this.expiresAt = 0;
+  }
+
   private async getToken(): Promise<string> {
     if (this.accessToken && this.now() < this.expiresAt) {
       return this.accessToken;

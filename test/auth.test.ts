@@ -52,16 +52,19 @@ test('callback stores owner; other account is refused', async () => {
   assert.equal(getSetting(db, 'owner_id'), 'owner_1');
   assert.equal(getSetting(db, 'refresh_token'), 'rt_owner');
 
-  const client2 = new SpotifyClient(
+  const sharedClient = new SpotifyClient(
     db,
     cfg,
     fakeFetch([
       jsonRes({ access_token: 'at2', expires_in: 3600, refresh_token: 'rt_other' }),
       jsonRes({ id: 'other_user' }),
+      jsonRes({ access_token: 'at_owner_2', expires_in: 3600 }),
+      jsonRes({ id: 'owner_1' }),
     ]),
   );
-  await assert.rejects(() => handleCallback(db, client2, 'code2'), OwnerMismatch);
+  await assert.rejects(() => handleCallback(db, sharedClient, 'code2'), OwnerMismatch);
   assert.equal(getSetting(db, 'owner_id'), 'owner_1');
   assert.equal(getSetting(db, 'refresh_token'), 'rt_owner');
+  assert.deepEqual(await sharedClient.me(), { id: 'owner_1' });
   db.close();
 });

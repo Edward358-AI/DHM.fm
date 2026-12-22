@@ -144,7 +144,7 @@ export class Poller {
       this.quota = false;
       this.retryAt = null;
 
-      if (this.trackerState.current !== null) {
+      if (this.trackerState.current?.lastPlaying) {
         this.idleSince = null;
         return POLL_ACTIVE_MS;
       }

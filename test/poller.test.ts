@@ -98,6 +98,13 @@ test('polls every 5 s, slows to 30 s after 5 min idle', async () => {
   now += 30_000;
   nextSample = sample(now, 'y', 0, true);
   assert.equal(await poller.runOnce(), 5_000);
+
+  now += 5_000;
+  nextSample = sample(now, 'y', 5_000, false);
+  assert.equal(await poller.runOnce(), 5_000);
+  now += 300_000;
+  nextSample = sample(now, 'y', 5_000, false);
+  assert.equal(await poller.runOnce(), 30_000);
   db.close();
 });
 
