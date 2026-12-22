@@ -565,7 +565,9 @@ input, select {
     display: none;
   }
   .split[data-dash="recent"] [data-dash-panel="overview"],
-  .split[data-dash="recent"] [data-dash-panel="top"] {
+  .split[data-dash="recent"] [data-dash-panel="top"],
+  .split[data-dash="recent"] .mobile-controls,
+  .split[data-dash="recent"] .custom-range {
     display: none;
   }
 }

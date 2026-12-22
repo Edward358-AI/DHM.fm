@@ -477,7 +477,7 @@ Plan: total listening time, now playing, recent plays, top tracks/artists/albums
 └─────────────────────────────┘
 ```
 
-Switching to `Top` or `Recent` shows that list immediately at the top without scrolling past the counter.
+Switching to `Top` or `Recent` shows that list immediately at the top without scrolling past the counter; the range/unit dropdown row stays on `Overview` and `Top` (where it filters and formats the numbers) and hides on `Recent`.
 
 **Desktop**
 
