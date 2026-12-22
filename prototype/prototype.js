@@ -31,6 +31,10 @@ import {
   sourceStrip,
   rangeCaption,
   rangeSwitch,
+  rangeSelect,
+  unitSelect,
+  topCategorySelect,
+  dashTabs,
   customRangeBar,
   dayBars,
   nowPlaying,
@@ -128,36 +132,40 @@ function wireSegmented(seg, onPick) {
 
 function wireUnitSwitch(prefs, onChange) {
   const group = document.querySelector('[data-unit-switch]');
-  if (!group) return;
-  const btns = [...group.querySelectorAll('[role="radio"]')];
-  const select = (btn) => {
-    const unit = btn.dataset.unit;
+  const selectEl = document.querySelector('[data-unit-select]');
+  const btns = group ? [...group.querySelectorAll('[role="radio"]')] : [];
+  const apply = (unit) => {
     if (!unit || !VALID_UNITS.has(unit) || unit === prefs.unit) return;
     prefs.unit = unit;
     localStorage.setItem('dhm_unit', unit);
     for (const b of btns) {
-      const hit = b === btn;
+      const hit = b.dataset.unit === unit;
       b.setAttribute('aria-checked', String(hit));
       b.tabIndex = hit ? 0 : -1;
     }
+    if (selectEl) selectEl.value = unit;
     onChange(unit);
   };
-  group.addEventListener('click', (e) => {
-    const btn = e.target.closest('[role="radio"]');
-    if (btn) select(btn);
-  });
-  group.addEventListener('keydown', (e) => {
-    const cur = btns.indexOf(document.activeElement);
-    if (cur === -1) return;
-    let next = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (cur + 1) % btns.length;
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (cur - 1 + btns.length) % btns.length;
-    if (next !== -1) {
-      e.preventDefault();
-      btns[next].focus();
-      select(btns[next]);
-    }
-  });
+  if (group) {
+    group.addEventListener('click', (e) => {
+      const btn = e.target.closest('[role="radio"]');
+      if (btn) apply(btn.dataset.unit);
+    });
+    group.addEventListener('keydown', (e) => {
+      const cur = btns.indexOf(document.activeElement);
+      if (cur === -1) return;
+      let next = -1;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (cur + 1) % btns.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (cur - 1 + btns.length) % btns.length;
+      if (next !== -1) {
+        e.preventDefault();
+        const target = btns[next];
+        target.focus();
+        apply(target.dataset.unit);
+      }
+    });
+  }
+  selectEl?.addEventListener('change', (e) => apply(e.target.value));
 }
 
 function wireSourceSheet() {
@@ -345,6 +353,8 @@ function renderHome() {
   const npData = getNowPlayingState(homeState === 'offline' ? 'idle' : homeState);
   let activeTab = 'tracks';
   let recentShown = 20;
+  const savedDash = sessionStorage.getItem('dhm_dash_tab');
+  let dashTab = savedDash === 'top' || savedDash === 'recent' ? savedDash : 'overview';
 
   let customFrom = params.get('from') || localStorage.getItem('dhm_custom_from') || DEFAULT_CUSTOM.from;
   let customTo = params.get('to') || localStorage.getItem('dhm_custom_to') || DEFAULT_CUSTOM.to;
@@ -387,7 +397,7 @@ function renderHome() {
       : '';
 
     const npHtml = isEmpty ? '' : nowPlaying(npData, RECENT_PLAYS[0], prefs, NOW);
-    const topTabsHtml = `<div class="seg" role="radiogroup" aria-label="Top category" data-seg="top">
+    const topTabsHtml = `<div class="seg desktop-only-inline" role="radiogroup" aria-label="Top category" data-seg="top">
       <span class="seg-thumb" aria-hidden="true"></span>
       <button type="button" class="seg-btn" role="radio" aria-checked="${activeTab === 'tracks'}" data-top-tab="tracks" tabindex="${activeTab === 'tracks' ? '0' : '-1'}">Tracks</button>
       <button type="button" class="seg-btn" role="radio" aria-checked="${activeTab === 'artists'}" data-top-tab="artists" tabindex="${activeTab === 'artists' ? '0' : '-1'}">Artists</button>
@@ -399,37 +409,46 @@ function renderHome() {
       ? `<button type="button" class="btn-quiet" data-more-recent>Show more</button>`
       : '';
 
-    return `<div class="split">
+    return `<div class="split" data-dash="${dashTab}">
+      ${dashTabs(dashTab)}
       <div class="rail">
-        <div class="sticky-range">${rangeSwitch(r)}</div>
+        <div class="sticky-range desktop-only">${rangeSwitch(r)}</div>
+        <div class="mobile-controls mobile-only">
+          ${rangeSelect(r)}
+          ${unitSelect(prefs.unit)}
+        </div>
         ${customRangeBar(customFrom, customTo, r !== 'custom')}
-        <div data-counter-wrap>${counter(bundle.ms, { id: 'home-counter', size: 'full', unit: prefs.unit, caption: cap, meta, srText, live: homeState === 'playing' })}</div>
-        ${emptyNotice}
-        <div data-source-wrap>${sourceStrip(bundle.bySource, prefs)}</div>
-        <div data-bars-wrap>${dayBars(bundle.buckets, r, prefs, NOW, bundle.bucketMode)}</div>
-        ${npHtml}
+        <div class="dash-overview" data-dash-panel="overview">
+          <div data-counter-wrap>${counter(bundle.ms, { id: 'home-counter', size: 'full', unit: prefs.unit, hideMobileUnitSwitch: true, caption: cap, meta, srText, live: homeState === 'playing' })}</div>
+          ${emptyNotice}
+          <div data-source-wrap>${sourceStrip(bundle.bySource, prefs)}</div>
+          <div data-bars-wrap>${dayBars(bundle.buckets, r, prefs, NOW, bundle.bucketMode)}</div>
+          ${npHtml}
+        </div>
       </div>
       <div class="content">
-        <section class="section" aria-labelledby="top-heading">
+        <section class="section" data-dash-panel="top" aria-labelledby="top-heading">
           <div class="section-head">
             <h2 id="top-heading" class="section-title">Top</h2>
+            <div class="mobile-only">${topCategorySelect(activeTab)}</div>
             ${topTabsHtml}
           </div>
           <div data-top-panel="tracks"${activeTab !== 'tracks' ? ' hidden' : ''}>${rankedList(lists.tracks, 'tracks', prefs)}</div>
           <div data-top-panel="artists"${activeTab !== 'artists' ? ' hidden' : ''}>${rankedList(lists.artists, 'artists', prefs)}</div>
           <div data-top-panel="albums"${activeTab !== 'albums' ? ' hidden' : ''}>${rankedList(lists.albums, 'albums', prefs)}</div>
         </section>
-        <section class="section" aria-labelledby="recent-heading">
+        <section class="section" data-dash-panel="recent" aria-labelledby="recent-heading">
           <h2 id="recent-heading" class="section-title">Recent plays</h2>
           <div data-recent-list>${recentPlays(recentSlice, prefs, NOW)}</div>
           ${showMoreRecent}
         </section>
       </div>
     </div>
-    ${homeState === 'playing' ? `<button type="button" class="np-dock" data-np-dock aria-label="Scroll to now playing">
-      <div class="np-dock-row">
+    ${homeState === 'playing' ? `<button type="button" class="np-dock" data-np-dock aria-label="Show now playing">
+      <div class="np-dock-body">
         <span class="dot dot--amber" aria-hidden="true"></span>
         <div class="np-dock-text"><span class="np-dock-title">${escapeHtml(npData.trackName)}</span> <span class="np-dock-artist">· ${escapeHtml(npData.artistName)}</span></div>
+        <span class="np-dock-pos tnum" data-np-dock-pos>${escapeHtml(formatClock(npData.progressMs))}</span>
       </div>
       <div class="np-progress"><div class="np-progress-fill" data-np-dock-fill style="width:${((npData.progressMs / npData.durationMs) * 100).toFixed(2)}%"></div></div>
     </button>` : ''}`;
@@ -525,10 +544,31 @@ function renderHome() {
       refreshRangeLists(nextRange, bundle.ms);
     };
 
+    const syncRangeUi = (range) => {
+      const seg = document.querySelector('[data-seg="range"]');
+      if (seg) {
+        for (const b of seg.querySelectorAll('[role="radio"]')) {
+          const hit = b.dataset.range === range;
+          b.setAttribute('aria-checked', String(hit));
+          b.tabIndex = hit ? 0 : -1;
+        }
+        positionThumb(seg);
+      }
+      const sel = document.querySelector('[data-range-select]');
+      if (sel) sel.value = range;
+    };
+
     wireSegmented(document.querySelector('[data-seg="range"]'), (btn) => {
       const nextRange = btn.dataset.range;
       if (!nextRange || nextRange === currentRange) return;
       applyHomeRange(nextRange, true);
+      syncRangeUi(nextRange);
+    });
+    document.querySelector('[data-range-select]')?.addEventListener('change', (e) => {
+      const nextRange = e.target.value;
+      if (!nextRange || nextRange === currentRange) return;
+      applyHomeRange(nextRange, true);
+      syncRangeUi(nextRange);
     });
 
     const fromInput = document.querySelector('[data-custom-from]');
@@ -566,13 +606,28 @@ function renderHome() {
       refreshRangeLists(currentRange, bundle.ms);
     });
 
-    wireSegmented(document.querySelector('[data-seg="top"]'), (btn) => {
-      activeTab = btn.dataset.topTab;
-      for (const kind of ['tracks', 'artists', 'albums']) {
-        const panel = document.querySelector(`[data-top-panel="${kind}"]`);
-        panel.hidden = kind !== activeTab;
+    const applyTopTab = (kind) => {
+      if (!kind) return;
+      activeTab = kind;
+      for (const k of ['tracks', 'artists', 'albums']) {
+        const panel = document.querySelector(`[data-top-panel="${k}"]`);
+        panel.hidden = k !== activeTab;
       }
-    });
+      const seg = document.querySelector('[data-seg="top"]');
+      if (seg) {
+        for (const b of seg.querySelectorAll('[role="radio"]')) {
+          const hit = b.dataset.topTab === activeTab;
+          b.setAttribute('aria-checked', String(hit));
+          b.tabIndex = hit ? 0 : -1;
+        }
+        positionThumb(seg);
+      }
+      const topSel = document.querySelector('[data-top-select]');
+      if (topSel) topSel.value = activeTab;
+    };
+
+    wireSegmented(document.querySelector('[data-seg="top"]'), (btn) => applyTopTab(btn.dataset.topTab));
+    document.querySelector('[data-top-select]')?.addEventListener('change', (e) => applyTopTab(e.target.value));
 
     const wireShow50 = () => {
       for (const btn of document.querySelectorAll('[data-toggle-50]')) {
@@ -618,12 +673,56 @@ function renderHome() {
 
     const npCard = document.getElementById('now-playing');
     const npDock = document.querySelector('[data-np-dock]');
+    let cardInView = true;
+    const syncDock = () => {
+      if (!npDock) return;
+      npDock.classList.toggle('is-visible', dashTab !== 'overview' || !cardInView);
+    };
+
+    const splitEl = document.querySelector('.split');
+    const dashTabWrap = document.querySelector('[data-dash-tabs]');
+    const dashBtns = dashTabWrap ? [...dashTabWrap.querySelectorAll('[data-dash-tab]')] : [];
+    const setDashTab = (tab) => {
+      dashTab = tab;
+      sessionStorage.setItem('dhm_dash_tab', tab);
+      if (splitEl) splitEl.dataset.dash = tab;
+      for (const b of dashBtns) {
+        const hit = b.dataset.dashTab === tab;
+        b.setAttribute('aria-selected', String(hit));
+        b.tabIndex = hit ? 0 : -1;
+      }
+      syncDock();
+    };
+    if (dashTabWrap) {
+      dashTabWrap.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-dash-tab]');
+        if (btn) setDashTab(btn.dataset.dashTab);
+      });
+      dashTabWrap.addEventListener('keydown', (e) => {
+        const cur = dashBtns.indexOf(document.activeElement);
+        if (cur === -1) return;
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (cur + 1) % dashBtns.length;
+        else if (e.key === 'ArrowLeft') next = (cur - 1 + dashBtns.length) % dashBtns.length;
+        if (next !== -1) {
+          e.preventDefault();
+          dashBtns[next].focus();
+          setDashTab(dashBtns[next].dataset.dashTab);
+        }
+      });
+    }
+
     if (npCard && npDock && 'IntersectionObserver' in window) {
       const obs = new IntersectionObserver((entries) => {
-        npDock.classList.toggle('is-visible', !entries[0].isIntersecting);
+        cardInView = entries[0].isIntersecting;
+        syncDock();
       }, { threshold: 0.1 });
       obs.observe(npCard);
-      npDock.addEventListener('click', () => npCard.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      syncDock();
+      npDock.addEventListener('click', () => {
+        setDashTab('overview');
+        requestAnimationFrame(() => npCard.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      });
     }
   };
 
@@ -642,11 +741,13 @@ function renderHome() {
       const fill = document.querySelector('[data-np-fill]');
       const dockFill = document.querySelector('[data-np-dock-fill]');
       const posEl = document.querySelector('[data-np-pos]');
+      const dockPosEl = document.querySelector('[data-np-dock-pos]');
       const cntEl = document.querySelector('[data-np-counted]');
       const pct = `${((pos / npData.durationMs) * 100).toFixed(2)}%`;
       if (fill) fill.style.width = pct;
       if (dockFill) dockFill.style.width = pct;
       if (posEl) posEl.textContent = formatClock(pos);
+      if (dockPosEl) dockPosEl.textContent = formatClock(pos);
       if (cntEl) cntEl.textContent = formatClock(cnt);
     }, 1000);
   } else {
@@ -1125,7 +1226,27 @@ function renderData() {
 
     <section class="section" aria-labelledby="display-heading">
       <h2 id="display-heading" class="section-title">Display</h2>
-      <div class="kv-list">
+      <div class="display-mobile mobile-only">
+        <label class="display-field">
+          <span class="meta-text">Theme</span>
+          <select class="select" data-select-theme>
+            ${['system', 'dark', 'light'].map((t) => `<option value="${t}"${prefs.theme === t ? ' selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="display-field">
+          <span class="meta-text">Clock</span>
+          <select class="select" data-select-clock>
+            ${[['locale', 'Locale'], ['24', '24-hour'], ['12', '12-hour']].map(([c, lbl]) => `<option value="${c}"${prefs.clock === c ? ' selected' : ''}>${lbl}</option>`).join('')}
+          </select>
+        </label>
+        <label class="display-field">
+          <span class="meta-text">Units</span>
+          <select class="select" data-select-unit>
+            ${[['dhm', 'd h m'], ['hm', 'h m'], ['m', 'm']].map(([u, lbl]) => `<option value="${u}"${prefs.unit === u ? ' selected' : ''}>${lbl}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div class="kv-list display-desktop desktop-only">
         <div class="kv-row">
           <span>Theme</span>
           <div class="radio-group" role="radiogroup" aria-label="Theme">
@@ -1284,6 +1405,20 @@ function renderData() {
       localStorage.setItem('dhm_unit', btn.dataset.setUnit);
       location.reload();
     });
+  });
+
+  document.querySelector('[data-select-theme]')?.addEventListener('change', (e) => {
+    localStorage.setItem('dhm_theme', e.target.value);
+    applyTheme(e.target.value);
+    location.reload();
+  });
+  document.querySelector('[data-select-clock]')?.addEventListener('change', (e) => {
+    localStorage.setItem('dhm_clock', e.target.value);
+    location.reload();
+  });
+  document.querySelector('[data-select-unit]')?.addEventListener('change', (e) => {
+    localStorage.setItem('dhm_unit', e.target.value);
+    location.reload();
   });
 
   renderPrototypeBar(`

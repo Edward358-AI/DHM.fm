@@ -254,8 +254,7 @@ Segmented control: `Today`, `7 days`, `30 days`, `12 months`, `All time`, `Custo
 
 - Track `--ink-3`, thumb `--ink-1` with hairline (dark) or white with the small light shadow (light). Selected label `--text-1`, others `--text-2`.
 - The thumb slides and resizes to the new segment (200ms). Labels never move.
-- Sticky under the top bar on phone so the range is always visible while scrolling lists.
-- On narrow phones (< 480px wide), labels shorten to `Today`, `7d`, `30d`, `12m`, `All`, `Custom`.
+- Sticky under the top bar on tablet (`≥ 600px` inside flow); on phone (`< 600px`), `Time range` and `Units` become native `<select>` dropdowns in a single compact row so controls stay compact and accessible.
 - Selecting `Custom` opens an inline `From` / `To` date row directly below the switch.
 
 ### Day bars
@@ -291,12 +290,12 @@ A small bar chart under the source strip: the counter's total, split over time.
 - `Counted` is the time DHM actually added. It differs from the position after a seek, which is the whole point of live tracking; showing both earns trust.
 - The progress fill moves smoothly between 5-second polls (client interpolation from the last poll), then corrects on the next one. No visible jump unless the user seeked.
 - States: `Playing`, `Paused at 2:14`, `Nothing playing. Last play ended at 14:02`, `Waiting for Spotify until 14:06` (rate limit), `Tracker stopped at 13:10. Check the server` (no heartbeat).
-- Phone: once the card scrolls out of view, a 44px strip docks above the tab bar with title, artist and the progress line. Tap scrolls back to the card.
+- Phone: artist and album sit on one line (`Mira Okafor · Glass Harbor`) inside the card. On `Top` and `Recent` tabs (or once the card scrolls out of view on `Overview`), a floating mini-bar (`12px` inset above the bottom tab bar, hairline border, live position clock, and flush `2px` bottom progress line) keeps the playing track visible. Tap jumps to `Overview` and scrolls to the card.
 - No playback controls. DHM reads Spotify, it doesn't drive it.
 
 ### Ranked list (top tracks, artists, albums)
 
-Tabs `Tracks`, `Artists`, `Albums` (same segmented style as the range switch, left aligned under the section title `Top`).
+Tabs `Tracks`, `Artists`, `Albums` (same segmented style as the range switch on tablet/desktop; native `<select>` dropdown on phone, left/right aligned under `Top`).
 
 ```
   1  Lantern Hours                          6h 12m
@@ -455,36 +454,30 @@ Plan: total listening time, now playing, recent plays, top tracks/artists/albums
 ```
 ┌─────────────────────────────┐
 │ DHM.fm               ● Live │  top bar
-│ [Today|7 days|30 days|...]  │  sticky range switch
-│                             │
-│ ┌──┬──┬──┐ ┌──┬──┐ ┌──┬──┐  │
-│ │0 │0 │6 │d│0 │4 │h│1 │3 │m │  counter
-│ └──┴──┴──┘ └──┴──┘ └──┴──┘  │
+│ Overview   Top      Recent  │  sticky dashboard tabs
+├─────────────────────────────┤
+│ [ Last 30 days ▾ ] [d h m ▾]│  dropdown selectors
+│ ┌─────────────────────────┐ │
+│ │ 006 d   04 h   13 m     │ │  full-width counter
+│ └─────────────────────────┘ │
 │ Last 30 days                │
-│ 2,431 streams, 64 short plays
+│ 2,431 streams, 64 short     │
 │ ██████████████████████▓▓░   │  source strip
-│ Import 0m  Live 6d 3h 58m … │
-│ ▂▃▅▂▇▆▃▁▂▅▃▁▂▆▇▅▃▂▁▃▅▆▄▃▂▅▆█ │  day bars
-│                             │
+│ ▂▃▅▂▇▆▃▁▂▅▃▁▂▆▇▅▃▂▁▃▅▆▄▃▂█ │  day bars
 │ ┌─────────────────────────┐ │
 │ │ ● Playing               │ │  now playing
 │ │ Lantern Hours           │ │
+│ │ Mira Okafor · Glass H…  │ │
 │ │ ━━━━━━━━━━──────── 2:14 │ │
 │ └─────────────────────────┘ │
-│                             │
-│ Top     [Tracks|Artists|Albums]
-│ 1 Lantern Hours     6h 12m  │
-│ 2 很久很久以後的某一天  5h 40m  │
-│ …                           │
-│                             │
-│ Recent plays                │
-│ Today                       │
-│ 14:02 Lantern Hours   3:42  │
-│ …                           │
 ├─────────────────────────────┤
+│ ┌ ● Lantern Hours · 2:14 ─┐ │  floating bar (on Top/Recent
+│ └─────────────────────────┘ │  or when card scrolled off)
 │ Listening  Accuracy   Data  │  tab bar
 └─────────────────────────────┘
 ```
+
+Switching to `Top` or `Recent` shows that list immediately at the top without scrolling past the counter.
 
 **Desktop**
 
@@ -637,7 +630,7 @@ When rate limited: `Spotify asked DHM.fm to wait. Checking again at 14:06.` When
 
 **Rate limits**: summary line `12 rate limits in the last 7 days, longest wait 15 s`, then a table: Time, Endpoint, Reason (`Rate limit` or `Quota`), Wait. Last 100 rows.
 
-**Display**: Theme (`System`, `Dark`, `Light`), Clock (`Locale`, `24-hour`, `12-hour`), Units (`d h m`, `h m`, `m`).
+**Display**: Theme (`System`, `Dark`, `Light`), Clock (`Locale`, `24-hour`, `12-hour`), Units (`d h m`, `h m`, `m`). Button groups on tablet/desktop; native `<select>` dropdowns on phone.
 
 ## Motion and interaction
 

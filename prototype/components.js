@@ -156,12 +156,17 @@ const UNIT_OPTIONS = [
   { key: 'm', label: 'm' },
 ];
 
-export function unitSwitch(current = 'dhm') {
+export function unitSwitch(current = 'dhm', extraCls = '') {
   const buttons = UNIT_OPTIONS.map((u) => {
     const active = u.key === current;
     return `<button type="button" class="unit-switch-btn" role="radio" aria-checked="${active}" data-unit="${u.key}" tabindex="${active ? '0' : '-1'}">${u.label}</button>`;
   }).join('');
-  return `<div class="unit-switch" role="radiogroup" aria-label="Counter units" data-unit-switch>${buttons}</div>`;
+  return `<div class="unit-switch${extraCls ? ` ${extraCls}` : ''}" role="radiogroup" aria-label="Counter units" data-unit-switch>${buttons}</div>`;
+}
+
+export function unitSelect(current = 'dhm') {
+  const opts = UNIT_OPTIONS.map((u) => `<option value="${u.key}"${u.key === current ? ' selected' : ''}>${u.label}</option>`).join('');
+  return `<select class="select" aria-label="Counter units" data-unit-select>${opts}</select>`;
 }
 
 export function counter(ms, o) {
@@ -198,7 +203,7 @@ export function counter(ms, o) {
   const minHtml = groupHtml(d.minutes, offset, 'm', false, unit === 'm');
 
   const footHtml = (o.caption || showSwitch)
-    ? `<div class="counter-foot">${o.caption ? `<div class="counter-caption">${escapeHtml(o.caption)}</div>` : '<span></span>'}${showSwitch ? unitSwitch(unit) : ''}</div>`
+    ? `<div class="counter-foot">${o.caption ? `<div class="counter-caption">${escapeHtml(o.caption)}</div>` : '<span></span>'}${showSwitch ? unitSwitch(unit, o.hideMobileUnitSwitch ? 'desktop-only-inline' : '') : ''}</div>`
     : '';
 
   return `<div${idAttr} class="counter ${sizeCls}${is4d ? ' counter--4d' : ''}" data-ms="${Math.max(0, Math.floor(ms))}" data-unit="${escapeHtml(unit)}">
@@ -317,6 +322,28 @@ export function rangeSwitch(current) {
   </div>`;
 }
 
+export function rangeSelect(current) {
+  const opts = RANGE_META.map((r) => {
+    const text = r.key === 'custom' ? 'Custom…' : r.caption;
+    return `<option value="${r.key}"${r.key === current ? ' selected' : ''}>${text}</option>`;
+  }).join('');
+  return `<select class="select" aria-label="Time range" data-range-select>${opts}</select>`;
+}
+
+export function topCategorySelect(current = 'tracks') {
+  const opts = [['tracks', 'Tracks'], ['artists', 'Artists'], ['albums', 'Albums']]
+    .map(([k, lbl]) => `<option value="${k}"${k === current ? ' selected' : ''}>${lbl}</option>`).join('');
+  return `<select class="select" aria-label="Top category" data-top-select>${opts}</select>`;
+}
+
+export function dashTabs(active = 'overview') {
+  const tabs = [['overview', 'Overview'], ['top', 'Top'], ['recent', 'Recent']].map(([k, lbl]) => {
+    const sel = k === active;
+    return `<button type="button" class="dash-tab" role="tab" aria-selected="${sel}" data-dash-tab="${k}" tabindex="${sel ? '0' : '-1'}">${lbl}</button>`;
+  }).join('');
+  return `<div class="dash-tabs mobile-only" role="tablist" aria-label="Dashboard sections" data-dash-tabs>${tabs}</div>`;
+}
+
 function barLabel(bucket, range, prefs, now, bucketMode) {
   const locale = prefs.locale || 'en-US';
   if (range === 'today' || (range === 'custom' && bucketMode === 'hour')) {
@@ -411,8 +438,11 @@ export function nowPlaying(status, latest, prefs, now) {
     <h2 id="np-heading" class="sr-only">Now playing</h2>
     <div class="np-state">${stateHtml}</div>
     <div class="np-title" aria-live="polite"><a href="${trackUrl(status.trackId)}">${escapeHtml(status.trackName)}</a></div>
-    <div class="np-sub"><a href="${artistUrl(status.artistName)}">${escapeHtml(status.artistName)}</a></div>
-    <div class="np-album"><a href="${albumUrl(status.artistName, status.albumName)}">${escapeHtml(status.albumName)}</a></div>
+    <div class="np-meta-row">
+      <div class="np-sub"><a href="${artistUrl(status.artistName)}">${escapeHtml(status.artistName)}</a></div>
+      <span class="np-meta-sep" aria-hidden="true">·</span>
+      <div class="np-album"><a href="${albumUrl(status.artistName, status.albumName)}">${escapeHtml(status.albumName)}</a></div>
+    </div>
     <div class="np-progress"><div class="np-progress-fill" data-np-fill style="width:${pct.toFixed(2)}%"></div></div>
     <div class="np-times tnum"><span data-np-pos>${escapeHtml(formatClock(status.progressMs))}</span><span>${escapeHtml(formatClock(status.durationMs))}</span></div>
     <div class="np-counted tnum">Counted <span data-np-counted>${escapeHtml(formatClock(status.countedMs))}</span> of this play</div>
