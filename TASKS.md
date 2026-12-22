@@ -37,7 +37,7 @@ including the branch to build on.
 
 | ID   | Task                                                                                                                                                        | Owner      | Notes                                                                          |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------ |
-| T-10 | Finish the [build plan](docs/superpowers/plans/2026-12-20-dhm-phase1.md) Task 0: a clickable prototype of every DESIGN.md page, made-up data only.             | Neon       | Building clickable prototype on branch `phase1`.                               |
+| T-10 | Finish the [build plan](docs/superpowers/plans/2026-12-20-dhm-phase1.md) Task 0: a clickable prototype of every DESIGN.md page, made-up data only.             | Neon       | Prototype built and verified on branch `phase1`; preview running for review. |
 
 ## Blocked
 

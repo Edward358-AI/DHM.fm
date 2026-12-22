@@ -1,0 +1,1162 @@
+import { rollTo } from '../public/js/counter.js';
+import {
+  NOW,
+  REDIRECT_URI,
+  RANGES_DATA,
+  RECENT_PLAYS,
+  ACCURACY_DATA,
+  DATA_PAGE_SAMPLE,
+  getTopLists,
+  getNowPlayingState,
+  getTrackData,
+  getArtistData,
+  getAlbumData,
+} from './sample.js';
+import {
+  escapeHtml,
+  formatDhm,
+  formatClock,
+  formatPct,
+  formatCount,
+  formatTime,
+  formatDate,
+  formatFullDate,
+  hasCjk,
+  ICONS,
+  counter,
+  sourceStrip,
+  rangeCaption,
+  rangeSwitch,
+  dayBars,
+  nowPlaying,
+  rankedList,
+  recentPlays,
+  statsRow,
+  playRug,
+  playLog,
+  driftMeter,
+  comparisonChart,
+  layout,
+  trackUrl,
+  artistUrl,
+  albumUrl,
+} from './components.js';
+
+const params = new URLSearchParams(location.search);
+const VALID_RANGES = new Set(['today', '7d', '30d', '12m', 'all']);
+const VALID_STATES = new Set(['playing', 'paused', 'idle', 'rate-limited', 'disconnected', 'offline', 'empty']);
+
+function getPrefs() {
+  const theme = localStorage.getItem('dhm_theme') || 'system';
+  const clock = localStorage.getItem('dhm_clock') || '24';
+  return { theme, clock, locale: 'en-US' };
+}
+
+function applyTheme(theme) {
+  if (theme === 'dark' || theme === 'light') {
+    document.documentElement.dataset.theme = theme;
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
+}
+
+function getRange() {
+  const q = params.get('range');
+  if (q && VALID_RANGES.has(q)) return q;
+  const saved = localStorage.getItem('dhm_range');
+  if (saved && VALID_RANGES.has(saved)) return saved;
+  return '30d';
+}
+
+function getHomeState() {
+  const q = params.get('state');
+  return q && VALID_STATES.has(q) ? q : 'playing';
+}
+
+function positionThumb(seg, instant = false) {
+  const thumb = seg.querySelector('.seg-thumb');
+  const active = seg.querySelector('[aria-checked="true"]');
+  if (!thumb || !active) return;
+  if (instant) thumb.style.transition = 'none';
+  thumb.style.width = `${active.offsetWidth}px`;
+  thumb.style.transform = `translateX(${active.offsetLeft}px)`;
+  if (instant) {
+    void thumb.offsetWidth;
+    thumb.style.transition = '';
+  }
+}
+
+function wireSegmented(seg, onPick) {
+  if (!seg) return;
+  positionThumb(seg, true);
+  window.addEventListener('resize', () => positionThumb(seg, true));
+  const btns = [...seg.querySelectorAll('[role="radio"]')];
+  const select = (btn) => {
+    for (const b of btns) {
+      const hit = b === btn;
+      b.setAttribute('aria-checked', String(hit));
+      b.tabIndex = hit ? 0 : -1;
+    }
+    positionThumb(seg);
+    onPick(btn);
+  };
+  seg.addEventListener('click', (e) => {
+    const btn = e.target.closest('[role="radio"]');
+    if (btn) select(btn);
+  });
+  seg.addEventListener('keydown', (e) => {
+    const cur = btns.indexOf(document.activeElement);
+    if (cur === -1) return;
+    let next = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (cur + 1) % btns.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (cur - 1 + btns.length) % btns.length;
+    if (next !== -1) {
+      e.preventDefault();
+      btns[next].focus();
+      select(btns[next]);
+    }
+  });
+}
+
+function wireSourceSheet() {
+  const dlg = document.getElementById('source-sheet');
+  if (!dlg) return;
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-open-source-sheet]')) {
+      dlg.showModal();
+    } else if (e.target.closest('[data-close-source-sheet]') || e.target === dlg) {
+      dlg.close();
+    }
+  });
+}
+
+function wireScrub(container, readout, itemSelector, onIndex, onDone) {
+  if (!container || !readout) return;
+  const items = [...container.querySelectorAll(itemSelector)];
+  if (!items.length) return;
+  let activeIdx = -1;
+  let dragging = false;
+  let startX = 0;
+  let startY = 0;
+  let lockedAxis = null;
+
+  const setIdx = (idx) => {
+    const clamped = Math.max(0, Math.min(items.length - 1, idx));
+    if (clamped === activeIdx) return;
+    if (activeIdx >= 0) items[activeIdx].classList.remove('bar--active', 'is-active');
+    activeIdx = clamped;
+    const item = items[activeIdx];
+    item.classList.add('bar--active', 'is-active');
+    container.setAttribute('aria-valuenow', String(activeIdx));
+    readout.textContent = item.dataset.label || '';
+    onIndex(item, activeIdx);
+  };
+
+  const clear = () => {
+    if (activeIdx >= 0) items[activeIdx].classList.remove('bar--active', 'is-active');
+    activeIdx = -1;
+    dragging = false;
+    lockedAxis = null;
+    readout.innerHTML = '&nbsp;';
+    onDone();
+  };
+
+  const indexFromClientX = (clientX) => {
+    const rect = container.getBoundingClientRect();
+    const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+    return Math.floor(ratio * items.length);
+  };
+
+  container.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    lockedAxis = e.pointerType === 'mouse' ? 'x' : null;
+    if (lockedAxis === 'x') setIdx(indexFromClientX(e.clientX));
+  });
+
+  container.addEventListener('pointermove', (e) => {
+    if (!dragging && e.pointerType === 'mouse') {
+      setIdx(indexFromClientX(e.clientX));
+      return;
+    }
+    if (!dragging) return;
+    if (!lockedAxis) {
+      const dx = Math.abs(e.clientX - startX);
+      const dy = Math.abs(e.clientY - startY);
+      if (dx + dy < 6) return;
+      lockedAxis = dx >= dy ? 'x' : 'y';
+      if (lockedAxis === 'x') container.setPointerCapture?.(e.pointerId);
+    }
+    if (lockedAxis === 'x') setIdx(indexFromClientX(e.clientX));
+  });
+
+  container.addEventListener('pointerup', clear);
+  container.addEventListener('pointercancel', clear);
+  container.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse' && !dragging) clear();
+  });
+
+  container.addEventListener('keydown', (e) => {
+    const cur = activeIdx >= 0 ? activeIdx : items.length - 1;
+    if (e.key === 'ArrowRight') { e.preventDefault(); setIdx(cur + 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); setIdx(cur - 1); }
+    else if (e.key === 'Escape') { clear(); }
+  });
+  container.addEventListener('blur', clear);
+}
+
+function setLiveFavicon(active) {
+  const link = document.querySelector('link[rel="icon"]') || (() => {
+    const el = document.createElement('link');
+    el.rel = 'icon';
+    document.head.appendChild(el);
+    return el;
+  })();
+  const dot = active ? `<circle cx="26" cy="6" r="5" fill="#F2A53A"/>` : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#090B10"/><text x="16" y="21" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="11" fill="#F1E9D8">dhm</text>${dot}</svg>`;
+  link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function renderPrototypeBar(extraHtml = '') {
+  const styleId = 'proto-bar-style';
+  if (!document.getElementById(styleId)) {
+    const st = document.createElement('style');
+    st.id = styleId;
+    st.textContent = `
+      .proto-bar {
+        margin: 24px auto 80px;
+        max-width: 1240px;
+        padding: 12px var(--pad-page);
+        border-top: 1px dashed var(--line-strong);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        font-size: 13px;
+        color: var(--text-3);
+      }
+      .proto-bar select, .proto-bar button {
+        font-size: 13px;
+        min-height: 36px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--ink-2);
+        color: var(--text-1);
+        cursor: pointer;
+      }
+      .proto-bar a { color: var(--text-2); text-decoration: underline; }
+      @media (min-width: 600px) { .proto-bar { margin-bottom: 24px; } }
+    `;
+    document.head.appendChild(st);
+  }
+  const prefs = getPrefs();
+  const bar = document.createElement('aside');
+  bar.className = 'proto-bar';
+  bar.setAttribute('aria-label', 'Prototype controls');
+  bar.innerHTML = `
+    <strong>Prototype</strong>
+    <label>Theme
+      <select data-proto-theme>
+        <option value="system"${prefs.theme === 'system' ? ' selected' : ''}>System</option>
+        <option value="dark"${prefs.theme === 'dark' ? ' selected' : ''}>Dark</option>
+        <option value="light"${prefs.theme === 'light' ? ' selected' : ''}>Light</option>
+      </select>
+    </label>
+    ${extraHtml}
+    <a href="connect.html">First-run screen</a>
+  `;
+  document.body.appendChild(bar);
+  bar.querySelector('[data-proto-theme]')?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    localStorage.setItem('dhm_theme', val);
+    applyTheme(val);
+  });
+}
+
+function buildHomeStatus(homeState) {
+  if (homeState === 'playing') return { label: 'live' };
+  if (homeState === 'rate-limited') return { label: 'paused' };
+  if (homeState === 'offline') return { label: 'idle' };
+  return { label: 'idle' };
+}
+
+function buildHomeBanner(homeState, prefs) {
+  if (homeState === 'rate-limited') {
+    return `<div class="banner" role="status"><div class="banner-inner"><span class="icon">${ICONS['alert-circle']}</span><span class="banner-text">Spotify asked DHM.fm to wait. Checking again at ${escapeHtml(formatTime(Date.parse('2026-12-21T14:06:00Z'), prefs))}.</span></div></div>`;
+  }
+  if (homeState === 'disconnected') {
+    return `<div class="banner banner--error" role="status"><div class="banner-inner"><span class="icon">${ICONS['alert-circle']}</span><span class="banner-text">Spotify disconnected.</span><a href="connect.html" class="btn btn-secondary">Reconnect</a></div></div>`;
+  }
+  if (homeState === 'offline') {
+    return `<div class="banner" role="status"><div class="banner-inner"><span class="icon">${ICONS['wifi-off']}</span><span class="banner-text">Offline. Showing data from ${escapeHtml(formatTime(NOW, prefs))}.</span></div></div>`;
+  }
+  return '';
+}
+
+function renderHome() {
+  const prefs = getPrefs();
+  let currentRange = getRange();
+  const homeState = getHomeState();
+  const isEmpty = homeState === 'empty';
+  const npData = getNowPlayingState(homeState === 'offline' ? 'idle' : homeState);
+  let activeTab = 'tracks';
+  let recentShown = 20;
+
+  const getRangeBundle = (r) => {
+    if (isEmpty) {
+      return {
+        ms: 0,
+        streams: 0,
+        shortPlays: 0,
+        bySource: { import: 0, live: 0, estimated: 0 },
+        buckets: RANGES_DATA[r].buckets.map((b) => ({ ...b, ms: 0 })),
+      };
+    }
+    return RANGES_DATA[r];
+  };
+
+  const renderInner = (r) => {
+    const bundle = getRangeBundle(r);
+    const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(r);
+    const meta = isEmpty
+      ? ''
+      : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
+    const srText = `${formatDhm(bundle.ms)} ${rangeCaption(r).toLowerCase()}`;
+
+    const emptyNotice = isEmpty
+      ? `<div class="card" style="display:flex;flex-direction:column;gap:12px;">
+          <p class="prose">Counting since ${escapeHtml(formatTime(NOW, prefs))} today. Import your Spotify history to fill in the years before.</p>
+          <div><a href="data.html" class="btn btn-secondary">Import history</a></div>
+        </div>`
+      : '';
+
+    const npHtml = isEmpty ? '' : nowPlaying(npData, RECENT_PLAYS[0], prefs, NOW);
+    const topTabsHtml = `<div class="seg" role="radiogroup" aria-label="Top category" data-seg="top">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <button type="button" class="seg-btn" role="radio" aria-checked="${activeTab === 'tracks'}" data-top-tab="tracks" tabindex="${activeTab === 'tracks' ? '0' : '-1'}">Tracks</button>
+      <button type="button" class="seg-btn" role="radio" aria-checked="${activeTab === 'artists'}" data-top-tab="artists" tabindex="${activeTab === 'artists' ? '0' : '-1'}">Artists</button>
+      <button type="button" class="seg-btn" role="radio" aria-checked="${activeTab === 'albums'}" data-top-tab="albums" tabindex="${activeTab === 'albums' ? '0' : '-1'}">Albums</button>
+    </div>`;
+
+    const recentSlice = isEmpty ? [] : RECENT_PLAYS.slice(0, recentShown);
+    const showMoreRecent = !isEmpty && recentShown < RECENT_PLAYS.length
+      ? `<button type="button" class="btn-quiet" data-more-recent>Show more</button>`
+      : '';
+
+    return `<div class="split">
+      <div class="rail">
+        <div class="sticky-range">${rangeSwitch(r)}</div>
+        <div data-counter-wrap>${counter(bundle.ms, { id: 'home-counter', size: 'full', caption: rangeCaption(r), meta, srText, live: homeState === 'playing' })}</div>
+        ${emptyNotice}
+        <div data-source-wrap>${sourceStrip(bundle.bySource)}</div>
+        <div data-bars-wrap>${dayBars(bundle.buckets, r, prefs, NOW)}</div>
+        ${npHtml}
+      </div>
+      <div class="content">
+        <section class="section" aria-labelledby="top-heading">
+          <div class="section-head">
+            <h2 id="top-heading" class="section-title">Top</h2>
+            ${topTabsHtml}
+          </div>
+          <div data-top-panel="tracks"${activeTab !== 'tracks' ? ' hidden' : ''}>${rankedList(lists.tracks, 'tracks', prefs)}</div>
+          <div data-top-panel="artists"${activeTab !== 'artists' ? ' hidden' : ''}>${rankedList(lists.artists, 'artists', prefs)}</div>
+          <div data-top-panel="albums"${activeTab !== 'albums' ? ' hidden' : ''}>${rankedList(lists.albums, 'albums', prefs)}</div>
+        </section>
+        <section class="section" aria-labelledby="recent-heading">
+          <h2 id="recent-heading" class="section-title">Recent plays</h2>
+          <div data-recent-list>${recentPlays(recentSlice, prefs, NOW)}</div>
+          ${showMoreRecent}
+        </section>
+      </div>
+    </div>
+    ${homeState === 'playing' ? `<button type="button" class="np-dock" data-np-dock aria-label="Scroll to now playing">
+      <div class="np-dock-row">
+        <span class="dot dot--amber" aria-hidden="true"></span>
+        <div class="np-dock-text"><span class="np-dock-title">${escapeHtml(npData.trackName)}</span> <span class="np-dock-artist">· ${escapeHtml(npData.artistName)}</span></div>
+      </div>
+      <div class="np-progress"><div class="np-progress-fill" data-np-dock-fill style="width:${((npData.progressMs / npData.durationMs) * 100).toFixed(2)}%"></div></div>
+    </button>` : ''}`;
+  };
+
+  document.getElementById('app').innerHTML = layout({
+    title: 'Listening',
+    tab: 'listening',
+    prefs,
+    status: buildHomeStatus(homeState),
+    now: NOW,
+    banner: buildHomeBanner(homeState, prefs),
+    body: renderInner(currentRange),
+  });
+
+  const counterEl = () => document.getElementById('home-counter');
+  let baseMs = getRangeBundle(currentRange).ms;
+  if (!sessionStorage.getItem('dhm_rolled') && !isEmpty) {
+    sessionStorage.setItem('dhm_rolled', '1');
+    rollTo(counterEl(), baseMs, { fromZero: true });
+  }
+
+  const wireHomeInteractive = () => {
+    wireSegmented(document.querySelector('[data-seg="range"]'), (btn) => {
+      const nextRange = btn.dataset.range;
+      if (!nextRange || nextRange === currentRange) return;
+      currentRange = nextRange;
+      localStorage.setItem('dhm_range', nextRange);
+      const url = new URL(location.href);
+      url.searchParams.set('range', nextRange);
+      history.replaceState(null, '', url);
+
+      const bundle = getRangeBundle(nextRange);
+      baseMs = bundle.ms;
+      const cEl = counterEl();
+      cEl.querySelector('.counter-caption').textContent = rangeCaption(nextRange);
+      const metaEl = cEl.querySelector('.counter-meta');
+      if (metaEl) {
+        metaEl.textContent = isEmpty ? '' : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
+      }
+      rollTo(cEl, bundle.ms, { durationMs: 720, srText: `${formatDhm(bundle.ms)} ${rangeCaption(nextRange).toLowerCase()}` });
+
+      document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource);
+      const barsWrap = document.querySelector('[data-bars-wrap]');
+      barsWrap.innerHTML = dayBars(bundle.buckets, nextRange, prefs, NOW);
+      // Animate bars growing from baseline
+      for (const fill of barsWrap.querySelectorAll('.bar-fill')) {
+        fill.style.transform = 'scaleY(0)';
+      }
+      requestAnimationFrame(() => {
+        for (const fill of barsWrap.querySelectorAll('.bar-fill')) {
+          fill.style.transform = 'scaleY(1)';
+        }
+      });
+      wireBars();
+
+      const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(nextRange);
+      for (const kind of ['tracks', 'artists', 'albums']) {
+        const panel = document.querySelector(`[data-top-panel="${kind}"]`);
+        panel.innerHTML = rankedList(lists[kind], kind, prefs);
+      }
+      wireShow50();
+    });
+
+    wireSegmented(document.querySelector('[data-seg="top"]'), (btn) => {
+      activeTab = btn.dataset.topTab;
+      for (const kind of ['tracks', 'artists', 'albums']) {
+        const panel = document.querySelector(`[data-top-panel="${kind}"]`);
+        panel.hidden = kind !== activeTab;
+      }
+    });
+
+    const wireShow50 = () => {
+      for (const btn of document.querySelectorAll('[data-toggle-50]')) {
+        btn.addEventListener('click', () => {
+          const list = btn.closest('[data-ranked-list]');
+          const expanded = btn.dataset.expanded === 'true';
+          const rows = [...list.querySelectorAll('[data-rank-row]')];
+          rows.forEach((r, idx) => { r.hidden = expanded ? idx >= 10 : false; });
+          btn.dataset.expanded = String(!expanded);
+          btn.textContent = expanded ? `Show ${Math.min(50, rows.length)}` : 'Show 10';
+        });
+      }
+    };
+    wireShow50();
+
+    const wireBars = () => {
+      const bars = document.querySelector('[data-bars]');
+      const readout = document.querySelector('[data-bars-readout]');
+      wireScrub(
+        bars,
+        readout,
+        '[data-bar-idx]',
+        (item) => {
+          const ms = Number(item.dataset.ms || 0);
+          readout.textContent = `${item.dataset.label}   ${formatDhm(ms)}`;
+          rollTo(counterEl(), ms, { instant: true });
+        },
+        () => {
+          rollTo(counterEl(), baseMs, { durationMs: 480 });
+        },
+      );
+    };
+    wireBars();
+
+    const moreBtn = document.querySelector('[data-more-recent]');
+    if (moreBtn) {
+      moreBtn.addEventListener('click', () => {
+        recentShown = Math.min(RECENT_PLAYS.length, recentShown + 50);
+        document.querySelector('[data-recent-list]').innerHTML = recentPlays(RECENT_PLAYS.slice(0, recentShown), prefs, NOW);
+        if (recentShown >= RECENT_PLAYS.length) moreBtn.hidden = true;
+      });
+    }
+
+    const npCard = document.getElementById('now-playing');
+    const npDock = document.querySelector('[data-np-dock]');
+    if (npCard && npDock && 'IntersectionObserver' in window) {
+      const obs = new IntersectionObserver((entries) => {
+        npDock.classList.toggle('is-visible', !entries[0].isIntersecting);
+      }, { threshold: 0.1 });
+      obs.observe(npCard);
+      npDock.addEventListener('click', () => npCard.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    }
+  };
+
+  wireHomeInteractive();
+  wireSourceSheet();
+
+  if (homeState === 'playing') {
+    document.title = `▶ ${npData.trackName} – DHM.fm`;
+    setLiveFavicon(true);
+    let elapsed = 0;
+    setInterval(() => {
+      elapsed += 1000;
+      const added = Math.min(elapsed, npData.durationMs - npData.progressMs);
+      const pos = npData.progressMs + added;
+      const cnt = npData.countedMs + added;
+      const fill = document.querySelector('[data-np-fill]');
+      const dockFill = document.querySelector('[data-np-dock-fill]');
+      const posEl = document.querySelector('[data-np-pos]');
+      const cntEl = document.querySelector('[data-np-counted]');
+      const pct = `${((pos / npData.durationMs) * 100).toFixed(2)}%`;
+      if (fill) fill.style.width = pct;
+      if (dockFill) dockFill.style.width = pct;
+      if (posEl) posEl.textContent = formatClock(pos);
+      if (cntEl) cntEl.textContent = formatClock(cnt);
+    }, 1000);
+  } else {
+    document.title = 'DHM.fm';
+    setLiveFavicon(false);
+  }
+
+  renderPrototypeBar(`
+    <label>Home state
+      <select data-proto-state>
+        ${[...VALID_STATES].map((s) => `<option value="${s}"${s === homeState ? ' selected' : ''}>${s}</option>`).join('')}
+      </select>
+    </label>
+    <button type="button" data-proto-roll>Replay roll</button>
+  `);
+  document.querySelector('[data-proto-state]')?.addEventListener('change', (e) => {
+    const url = new URL(location.href);
+    url.searchParams.set('state', e.target.value);
+    location.href = url.toString();
+  });
+  document.querySelector('[data-proto-roll]')?.addEventListener('click', () => {
+    rollTo(counterEl(), baseMs, { fromZero: true });
+  });
+}
+
+function renderTrack() {
+  const prefs = getPrefs();
+  const data = getTrackData(params.get('id'));
+  const titleCls = hasCjk(data.trackName) ? 'page-title page-title--cjk' : 'page-title';
+  let logShown = 50;
+
+  const body = `<div class="split">
+    <div class="rail">
+      <h1 class="${titleCls}">${escapeHtml(data.trackName)}</h1>
+      <div class="secondary-text"><a href="${artistUrl(data.artistName)}">${escapeHtml(data.artistName)}</a></div>
+      <div class="meta-text"><a href="${albumUrl(data.artistName, data.albumName)}">${escapeHtml(data.albumName)}</a></div>
+      ${counter(data.summary.ms, { size: 'compact', srText: `${formatDhm(data.summary.ms)} all time for ${data.trackName}` })}
+      ${sourceStrip(data.summary.bySource)}
+      ${statsRow([
+        { label: 'Streams', value: formatCount(data.summary.streams, prefs) },
+        { label: 'Short plays', value: formatCount(data.summary.shortPlays, prefs) },
+        { label: 'Length', value: data.trackMs ? formatClock(data.trackMs) : '—' },
+      ])}
+    </div>
+    <div class="content">
+      <section class="section" aria-label="Play timeline">
+        ${playRug(data.plays, prefs, NOW)}
+      </section>
+      <section class="section" aria-labelledby="plays-heading">
+        <h2 id="plays-heading" class="section-title">Plays</h2>
+        <div data-play-log>${playLog(data.plays, prefs, NOW)}</div>
+        ${data.plays.length > 50 ? `<button type="button" class="btn-quiet" data-more-log>Show more</button>` : ''}
+      </section>
+    </div>
+  </div>`;
+
+  document.title = `${data.trackName} – DHM.fm`;
+  document.getElementById('app').innerHTML = layout({
+    title: data.trackName,
+    tab: 'listening',
+    prefs,
+    status: { label: 'live' },
+    now: NOW,
+    backLink: { label: 'Listening', href: 'index.html' },
+    body,
+  });
+
+  wireSourceSheet();
+  const rug = document.querySelector('[data-rug]');
+  const rugReadout = document.querySelector('[data-rug-readout]');
+  if (rug && rugReadout) {
+    const clearTicks = () => {
+      for (const tk of rug.querySelectorAll('.rug-tick.is-active')) tk.classList.remove('is-active');
+      rugReadout.innerHTML = '&nbsp;';
+    };
+    rug.addEventListener('click', (e) => {
+      const tk = e.target.closest('.rug-tick');
+      if (!tk) return;
+      for (const x of rug.querySelectorAll('.rug-tick.is-active')) x.classList.remove('is-active');
+      tk.classList.add('is-active');
+      rugReadout.textContent = tk.dataset.rugLabel || '';
+    });
+    rug.addEventListener('mouseover', (e) => {
+      const tk = e.target.closest('.rug-tick');
+      if (tk) rugReadout.textContent = tk.dataset.rugLabel || '';
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-rug]')) clearTicks();
+    });
+  }
+
+  const moreLog = document.querySelector('[data-more-log]');
+  if (moreLog) {
+    moreLog.addEventListener('click', () => {
+      logShown += 50;
+      let total = 0;
+      for (const box of document.querySelectorAll('.log-mobile, .log-desktop')) {
+        const rows = [...box.querySelectorAll('[data-log-row]')];
+        total = Math.max(total, rows.length);
+        rows.forEach((r, idx) => {
+          if (idx < logShown) r.hidden = false;
+        });
+      }
+      if (logShown >= total) moreLog.hidden = true;
+    });
+  }
+  renderPrototypeBar();
+}
+
+function renderArtist() {
+  const prefs = getPrefs();
+  const data = getArtistData(params.get('name'));
+  const titleCls = hasCjk(data.artistName) ? 'page-title page-title--cjk' : 'page-title';
+
+  const body = `<div class="split">
+    <div class="rail">
+      <h1 class="${titleCls}">${escapeHtml(data.artistName)}</h1>
+      <div class="meta-text">Counts plays where ${escapeHtml(data.artistName)} is the main artist</div>
+      ${counter(data.summary.ms, { size: 'compact', srText: `${formatDhm(data.summary.ms)} all time for ${data.artistName}` })}
+      ${sourceStrip(data.summary.bySource)}
+      ${statsRow([
+        { label: 'Streams', value: formatCount(data.summary.streams, prefs) },
+        { label: 'Short plays', value: formatCount(data.summary.shortPlays, prefs) },
+        { label: 'First played', value: formatFullDate(data.summary.firstPlayed, prefs) },
+        { label: 'Last played', value: formatFullDate(data.summary.lastPlayed, prefs) },
+      ])}
+    </div>
+    <div class="content">
+      <div class="top-tiles">
+        <a href="${trackUrl(data.topSong.key)}" class="card top-tile">
+          <span class="meta-text">Top song</span>
+          <span class="top-tile-name">${escapeHtml(data.topSong.name)}</span>
+          <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topSong.ms))}</span>
+        </a>
+        <a href="${albumUrl(data.artistName, data.topAlbum.albumName)}" class="card top-tile">
+          <span class="meta-text">Top album</span>
+          <span class="top-tile-name">${escapeHtml(data.topAlbum.name)}</span>
+          <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topAlbum.ms))}</span>
+        </a>
+      </div>
+      <section class="section" aria-labelledby="songs-heading">
+        <h2 id="songs-heading" class="section-title">Songs</h2>
+        ${rankedList(data.songs, 'tracks', prefs)}
+      </section>
+      <section class="section" aria-labelledby="albums-heading">
+        <h2 id="albums-heading" class="section-title">Albums</h2>
+        ${rankedList(data.albums, 'albums', prefs)}
+      </section>
+    </div>
+  </div>`;
+
+  document.title = `${data.artistName} – DHM.fm`;
+  document.getElementById('app').innerHTML = layout({
+    title: data.artistName,
+    tab: 'listening',
+    prefs,
+    status: { label: 'live' },
+    now: NOW,
+    backLink: { label: 'Listening', href: 'index.html' },
+    body,
+  });
+  wireSourceSheet();
+  renderPrototypeBar();
+}
+
+function renderAlbum() {
+  const prefs = getPrefs();
+  const data = getAlbumData(params.get('artist'), params.get('album'));
+  const titleCls = hasCjk(data.albumName) ? 'page-title page-title--cjk' : 'page-title';
+
+  const body = `<div class="split">
+    <div class="rail">
+      <h1 class="${titleCls}">${escapeHtml(data.albumName)}</h1>
+      <div class="secondary-text"><a href="${artistUrl(data.artistName)}">${escapeHtml(data.artistName)}</a></div>
+      ${counter(data.summary.ms, { size: 'compact', srText: `${formatDhm(data.summary.ms)} all time for ${data.albumName}` })}
+      ${sourceStrip(data.summary.bySource)}
+      ${statsRow([
+        { label: 'Streams', value: formatCount(data.summary.streams, prefs) },
+        { label: 'Short plays', value: formatCount(data.summary.shortPlays, prefs) },
+        { label: 'First played', value: formatFullDate(data.summary.firstPlayed, prefs) },
+        { label: 'Last played', value: formatFullDate(data.summary.lastPlayed, prefs) },
+      ])}
+    </div>
+    <div class="content">
+      <a href="${trackUrl(data.topSong.key)}" class="card top-tile">
+        <span class="meta-text">Top song</span>
+        <span class="top-tile-name">${escapeHtml(data.topSong.name)}</span>
+        <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topSong.ms))}</span>
+      </a>
+      <section class="section" aria-labelledby="songs-heading">
+        <h2 id="songs-heading" class="section-title">Songs</h2>
+        ${rankedList(data.songs, 'tracks', prefs)}
+      </section>
+    </div>
+  </div>`;
+
+  document.title = `${data.albumName} – DHM.fm`;
+  document.getElementById('app').innerHTML = layout({
+    title: data.albumName,
+    tab: 'listening',
+    prefs,
+    status: { label: 'live' },
+    now: NOW,
+    backLink: { label: 'Listening', href: 'index.html' },
+    body,
+  });
+  wireSourceSheet();
+  renderPrototypeBar();
+}
+
+function renderAccuracy() {
+  const prefs = getPrefs();
+  const emptyMode = params.get('empty') === '1';
+  const exps = structuredClone(ACCURACY_DATA.experiments);
+
+  const gaps = [...ACCURACY_DATA.days]
+    .sort((a, b) => Math.abs(b.exportMs - b.trackedMs) - Math.abs(a.exportMs - a.trackedMs))
+    .slice(0, 5)
+    .map((d) => {
+      const pct = d.exportMs > 0 ? ((d.trackedMs - d.exportMs) / d.exportMs) * 100 : 0;
+      const pctCls = pct < 0 ? 'pct-neg' : pct > 0 ? 'pct-pos' : '';
+      return `<div class="row-item">
+        <div class="row-item-top">
+          <span class="row-item-title tnum">${escapeHtml(formatDate(d.start, prefs, NOW))}</span>
+          <span class="tnum ${pctCls}">${escapeHtml(formatPct(pct))}</span>
+        </div>
+        <div class="row-item-metrics tnum">
+          <span>Export ${escapeHtml(formatDhm(d.exportMs))}</span>
+          <span>Tracked ${escapeHtml(formatDhm(d.trackedMs))}</span>
+        </div>
+      </div>`;
+    }).join('');
+
+  const renderExps = () => exps.map((ex) => {
+    let right = '';
+    let metrics = '';
+    if (ex.state === 'idle') {
+      right = `<button type="button" class="btn btn-secondary" data-exp-start="${ex.key}">Start</button>`;
+    } else if (ex.state === 'running') {
+      right = `<button type="button" class="btn btn-primary" data-exp-stop="${ex.key}">Stop</button>`;
+      metrics = `<div class="meta-text">Started at ${escapeHtml(formatTime(ex.startedAt, prefs))}</div>`;
+    } else if (ex.state === 'waiting') {
+      right = `<span class="meta-text">Waiting for export</span>`;
+      metrics = `<div class="meta-text tnum">${escapeHtml(formatTime(ex.startedAt, prefs))}–${escapeHtml(formatTime(ex.stoppedAt, prefs))}</div>`;
+    } else {
+      const pctCls = ex.diffPct < 0 ? 'pct-neg' : ex.diffPct > 0 ? 'pct-pos' : '';
+      right = `<span class="meta-text tnum">Logged ${escapeHtml(formatDate(ex.startedAt, prefs, NOW))}</span>`;
+      metrics = `<div class="row-item-metrics tnum">
+        <span>${escapeHtml(formatTime(ex.startedAt, prefs))}–${escapeHtml(formatTime(ex.stoppedAt, prefs))}</span>
+        <span>Tracked ${escapeHtml(formatDhm(ex.trackedMs))}</span>
+        <span>Export ${escapeHtml(formatDhm(ex.exportMs))}</span>
+        <span class="${pctCls}">${escapeHtml(formatPct(ex.diffPct))}</span>
+      </div>`;
+    }
+
+    return `<div class="row-item">
+      <div class="row-item-top">
+        <span class="row-item-title">${escapeHtml(ex.name)}</span>
+        ${right}
+      </div>
+      ${metrics}
+      <form class="note-form" data-exp-note="${ex.key}">
+        <input class="input" type="text" placeholder="Note" value="${escapeHtml(ex.note)}" aria-label="Note for ${escapeHtml(ex.name)}">
+        <button type="submit" class="btn btn-secondary">Save</button>
+      </form>
+    </div>`;
+  }).join('');
+
+  const body = emptyMode
+    ? `<div class="page-single content">
+        <section class="section">
+          <h1 class="page-title">Accuracy</h1>
+          <p class="prose">Accuracy needs a Spotify export that overlaps days DHM tracked. Request your Extended streaming history from Spotify, then import it here.</p>
+          <div class="actions-row">
+            <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener" class="btn-quiet">Open Spotify privacy settings <span class="icon">${ICONS['external-link']}</span></a>
+            <a href="data.html" class="btn btn-secondary">Import export</a>
+          </div>
+        </section>
+      </div>`
+    : `<div class="page-single content">
+        <section class="section">
+          <h1 class="page-title">Accuracy</h1>
+          <div class="meta-text">Latest export: imported ${escapeHtml(formatFullDate(ACCURACY_DATA.importedAt, prefs))}</div>
+          ${driftMeter(ACCURACY_DATA)}
+        </section>
+        <section class="section" aria-labelledby="byday-heading">
+          <h2 id="byday-heading" class="section-title">By day</h2>
+          ${comparisonChart(ACCURACY_DATA.days, prefs, NOW)}
+        </section>
+        <section class="section" aria-labelledby="gaps-heading">
+          <h2 id="gaps-heading" class="section-title">Biggest gaps</h2>
+          <div class="row-list">${gaps}</div>
+        </section>
+        <section class="section" aria-labelledby="exp-heading">
+          <h2 id="exp-heading" class="section-title">Experiments</h2>
+          <div class="row-list" data-exp-list>${renderExps()}</div>
+        </section>
+      </div>`;
+
+  document.title = 'Accuracy – DHM.fm';
+  document.getElementById('app').innerHTML = layout({
+    title: 'Accuracy',
+    tab: 'accuracy',
+    prefs,
+    status: { label: 'live' },
+    now: NOW,
+    narrow: true,
+    body,
+  });
+
+  const swingNeedle = () => {
+    const needle = document.querySelector('[data-meter-needle]');
+    if (!needle) return;
+    const target = needle.dataset.targetAngle || '0';
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      needle.style.transform = `rotate(${target}deg)`;
+      return;
+    }
+    needle.style.transition = 'none';
+    needle.style.transform = 'rotate(-45deg)';
+    void needle.getBoundingClientRect();
+    requestAnimationFrame(() => {
+      needle.style.transition = '';
+      needle.style.transform = `rotate(${target}deg)`;
+    });
+  };
+  swingNeedle();
+
+  wireScrub(
+    document.querySelector('[data-comp-bars]'),
+    document.querySelector('[data-comp-readout]'),
+    '[data-comp-idx]',
+    () => {},
+    () => {},
+  );
+
+  const expList = document.querySelector('[data-exp-list]');
+  if (expList) {
+    const redraw = () => { expList.innerHTML = renderExps(); };
+    expList.addEventListener('click', (e) => {
+      const startBtn = e.target.closest('[data-exp-start]');
+      const stopBtn = e.target.closest('[data-exp-stop]');
+      if (startBtn) {
+        const item = exps.find((x) => x.key === startBtn.dataset.expStart);
+        if (item) { item.state = 'running'; item.startedAt = NOW; redraw(); }
+      } else if (stopBtn) {
+        const item = exps.find((x) => x.key === stopBtn.dataset.expStop);
+        if (item) { item.state = 'waiting'; item.stoppedAt = NOW + 600_000; redraw(); }
+      }
+    });
+    expList.addEventListener('submit', (e) => {
+      const form = e.target.closest('[data-exp-note]');
+      if (!form) return;
+      e.preventDefault();
+      const item = exps.find((x) => x.key === form.dataset.expNote);
+      if (item) item.note = form.querySelector('input').value.trim();
+    });
+  }
+
+  renderPrototypeBar(`
+    <button type="button" data-proto-empty>${emptyMode ? 'Show populated' : 'Show empty'}</button>
+    ${emptyMode ? '' : '<button type="button" data-proto-needle>Replay needle</button>'}
+  `);
+  document.querySelector('[data-proto-empty]')?.addEventListener('click', () => {
+    const url = new URL(location.href);
+    if (emptyMode) url.searchParams.delete('empty');
+    else url.searchParams.set('empty', '1');
+    location.href = url.toString();
+  });
+  document.querySelector('[data-proto-needle]')?.addEventListener('click', swingNeedle);
+}
+
+function renderData() {
+  const prefs = getPrefs();
+  const prev = DATA_PAGE_SAMPLE.importPreview;
+
+  const historyMobile = DATA_PAGE_SAMPLE.imports.map((imp) => `<div class="log-mobile-row">
+    <div class="log-mobile-top"><strong>${escapeHtml(imp.fileNames)}</strong><span class="meta-text tnum">${escapeHtml(formatFullDate(imp.createdAt, prefs))}</span></div>
+    <div class="log-mobile-bot secondary-text tnum"><span>${escapeHtml(formatCount(imp.playsAdded, prefs))} added</span><span>${escapeHtml(formatFullDate(imp.rangeStart, prefs))} – ${escapeHtml(formatFullDate(imp.rangeEnd, prefs))}</span><span>${escapeHtml(formatCount(imp.superseded, prefs))} replaced</span></div>
+  </div>`).join('');
+
+  const historyDesktop = DATA_PAGE_SAMPLE.imports.map((imp) => `<tr>
+    <td>${escapeHtml(imp.fileNames)}</td>
+    <td class="tnum">${escapeHtml(formatFullDate(imp.createdAt, prefs))}</td>
+    <td class="num tnum">${escapeHtml(formatCount(imp.playsAdded, prefs))}</td>
+    <td class="tnum">${escapeHtml(formatFullDate(imp.rangeStart, prefs))} – ${escapeHtml(formatFullDate(imp.rangeEnd, prefs))}</td>
+    <td class="num tnum">${escapeHtml(formatCount(imp.superseded, prefs))}</td>
+  </tr>`).join('');
+
+  const rlRows = DATA_PAGE_SAMPLE.rateLimits.rows.map((r) => `<tr>
+    <td class="tnum">${escapeHtml(formatDate(r.at, prefs, NOW))} ${escapeHtml(formatTime(r.at, prefs))}</td>
+    <td>${escapeHtml(r.endpoint)}</td>
+    <td>${r.reason === 'QUOTA_EXCEEDED' ? 'Quota' : 'Rate limit'}</td>
+    <td class="num tnum">${r.retryAfterS} s</td>
+  </tr>`).join('');
+
+  const body = `<div class="page-single content">
+    <h1 class="page-title">Data</h1>
+
+    <section class="section" aria-labelledby="import-heading">
+      <h2 id="import-heading" class="section-title">Import</h2>
+      <div data-import-flow>
+        <div class="drop-zone" role="button" tabindex="0" data-drop-zone>
+          <span class="icon">${ICONS.upload}</span>
+          <div class="drop-title">Drop your Spotify export here</div>
+          <div class="secondary-text">The .zip, or Streaming_History_Audio_*.json files</div>
+          <span class="btn btn-secondary">Choose files</span>
+          <input type="file" hidden multiple accept=".zip,.json" data-file-input>
+          <div class="zone-banner" hidden data-zone-error></div>
+        </div>
+      </div>
+
+      <div class="log-mobile">${historyMobile}</div>
+      <table class="data-table log-desktop">
+        <thead><tr><th>File</th><th>Imported</th><th class="num">Plays added</th><th>Range covered</th><th class="num">Replaced</th></tr></thead>
+        <tbody>${historyDesktop}</tbody>
+      </table>
+    </section>
+
+    <section id="tracker" class="section" aria-labelledby="tracker-heading">
+      <h2 id="tracker-heading" class="section-title">Tracker</h2>
+      <p class="prose">Checking Spotify every 5 s while you play, every 30 s when idle. Last check 2 s ago.</p>
+    </section>
+
+    <section class="section" aria-labelledby="spotify-heading">
+      <h2 id="spotify-heading" class="section-title">Spotify</h2>
+      <div class="kv-list">
+        <div class="kv-row">
+          <span class="secondary-text">Connected</span>
+          <a href="connect.html" class="btn btn-secondary">Reconnect</a>
+        </div>
+        <div class="mono-box">${escapeHtml(REDIRECT_URI)}</div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="rl-heading">
+      <h2 id="rl-heading" class="section-title">Rate limits</h2>
+      <p class="prose">${DATA_PAGE_SAMPLE.rateLimits.count7d} rate limits in the last 7 days, longest wait ${DATA_PAGE_SAMPLE.rateLimits.longestWaitS} s</p>
+      <table class="data-table">
+        <thead><tr><th>Time</th><th>Endpoint</th><th>Reason</th><th class="num">Wait</th></tr></thead>
+        <tbody>${rlRows}</tbody>
+      </table>
+    </section>
+
+    <section class="section" aria-labelledby="display-heading">
+      <h2 id="display-heading" class="section-title">Display</h2>
+      <div class="kv-list">
+        <div class="kv-row">
+          <span>Theme</span>
+          <div class="radio-group" role="radiogroup" aria-label="Theme">
+            ${['system', 'dark', 'light'].map((t) => `<button type="button" class="btn ${prefs.theme === t ? 'btn-primary' : 'btn-secondary'}" data-set-theme="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="kv-row">
+          <span>Clock</span>
+          <div class="radio-group" role="radiogroup" aria-label="Clock">
+            ${[['locale', 'Locale'], ['24', '24-hour'], ['12', '12-hour']].map(([c, lbl]) => `<button type="button" class="btn ${prefs.clock === c ? 'btn-primary' : 'btn-secondary'}" data-set-clock="${c}">${lbl}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>`;
+
+  document.title = 'Data – DHM.fm';
+  document.getElementById('app').innerHTML = layout({
+    title: 'Data',
+    tab: 'data',
+    prefs,
+    status: { label: 'live' },
+    now: NOW,
+    narrow: true,
+    body,
+  });
+
+  const flow = document.querySelector('[data-import-flow]');
+  const showError = (msg) => {
+    resetToDrop();
+    const err = flow.querySelector('[data-zone-error]');
+    err.textContent = msg;
+    err.hidden = false;
+  };
+
+  const resetToDrop = () => {
+    flow.innerHTML = `<div class="drop-zone" role="button" tabindex="0" data-drop-zone>
+      <span class="icon">${ICONS.upload}</span>
+      <div class="drop-title">Drop your Spotify export here</div>
+      <div class="secondary-text">The .zip, or Streaming_History_Audio_*.json files</div>
+      <span class="btn btn-secondary">Choose files</span>
+      <input type="file" hidden multiple accept=".zip,.json" data-file-input>
+      <div class="zone-banner" hidden data-zone-error></div>
+    </div>`;
+    wireDropZone();
+  };
+
+  const startFakeImport = (fileName = 'Streaming_History_Audio_2019-2026.json') => {
+    flow.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="drop-title">Reading ${escapeHtml(fileName)}</div>
+      <div class="secondary-text tnum" data-read-count>0 plays found</div>
+      <div class="progress-track"><div class="progress-fill" data-read-fill></div></div>
+    </div>`;
+
+    let step = 0;
+    const steps = 10;
+    const timer = setInterval(() => {
+      step++;
+      const countEl = flow.querySelector('[data-read-count]');
+      const fillEl = flow.querySelector('[data-read-fill]');
+      if (!countEl || !fillEl) { clearInterval(timer); return; }
+      const n = Math.round((prev.found * step) / steps);
+      countEl.textContent = `${formatCount(n, prefs)} plays found`;
+      fillEl.style.transform = `scaleX(${step / steps})`;
+      if (step >= steps) {
+        clearInterval(timer);
+        showPreview();
+      }
+    }, 100);
+  };
+
+  const showPreview = () => {
+    flow.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px;">
+      <div class="tnum">${formatCount(prev.found, prefs)} plays found, ${escapeHtml(formatFullDate(prev.rangeStart, prefs))} to ${escapeHtml(formatFullDate(prev.rangeEnd, prefs))}</div>
+      <div class="secondary-text tnum">${formatCount(prev.newPlays, prefs)} new, ${formatCount(prev.alreadyImported, prefs)} already imported</div>
+      <div class="secondary-text tnum">Replaces ${formatCount(prev.replacesLive, prefs)} live and ${formatCount(prev.replacesEstimated, prefs)} estimated plays in that range</div>
+      <div class="actions-row" style="margin-top:6px;">
+        <button type="button" class="btn btn-danger" data-confirm-import>Import ${formatCount(prev.newPlays, prefs)} plays</button>
+        <button type="button" class="btn-quiet" data-cancel-import>Cancel</button>
+      </div>
+    </div>`;
+    flow.querySelector('[data-confirm-import]').addEventListener('click', showDone);
+    flow.querySelector('[data-cancel-import]').addEventListener('click', resetToDrop);
+  };
+
+  const showDone = () => {
+    flow.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="drop-title tnum">Imported ${formatCount(prev.newPlays, prefs)} plays</div>
+      ${counter(prev.allTimeBeforeMs, { id: 'import-done-counter', size: 'compact', caption: 'All time', srText: `${formatDhm(prev.allTimeAfterMs)} all time` })}
+      <div><a href="accuracy.html" class="btn-quiet">See accuracy</a></div>
+    </div>`;
+    const el = document.getElementById('import-done-counter');
+    requestAnimationFrame(() => rollTo(el, prev.allTimeAfterMs, { durationMs: 720 }));
+  };
+
+  const handleFiles = (files) => {
+    if (!files || !files.length) return;
+    const names = [...files].map((f) => f.name);
+    if (names.some((n) => /StreamingHistory(_music_)?\d+\.json$/i.test(n) || /(Userdata|Identity|Payments)\.json$/i.test(n))) {
+      showError('This is the Account data package. DHM.fm needs Extended streaming history, the files named Streaming_History_Audio_….json.');
+      return;
+    }
+    if (names.every((n) => /Streaming_History_Video_/i.test(n))) {
+      showError('No music plays in these files. DHM.fm imports music only for now.');
+      return;
+    }
+    if (!names.some((n) => /\.(zip|json)$/i.test(n))) {
+      showError(`Couldn't read ${names[0]} as a Spotify export. Pick the .zip Spotify emailed you, or the JSON files inside it.`);
+      return;
+    }
+    startFakeImport(names[0]);
+  };
+
+  const wireDropZone = () => {
+    const zone = flow.querySelector('[data-drop-zone]');
+    const input = flow.querySelector('[data-file-input]');
+    if (!zone || !input) return;
+    zone.addEventListener('click', () => input.click());
+    zone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+    });
+    input.addEventListener('change', () => handleFiles(input.files));
+    zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('is-dragover'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('is-dragover'));
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      zone.classList.remove('is-dragover');
+      handleFiles(e.dataTransfer?.files);
+    });
+  };
+  wireDropZone();
+
+  document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      localStorage.setItem('dhm_theme', btn.dataset.setTheme);
+      applyTheme(btn.dataset.setTheme);
+      location.reload();
+    });
+  });
+
+  document.querySelectorAll('[data-set-clock]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      localStorage.setItem('dhm_clock', btn.dataset.setClock);
+      location.reload();
+    });
+  });
+
+  renderPrototypeBar(`
+    <button type="button" data-proto-import>Simulate import</button>
+    <button type="button" data-proto-rej-acct>Reject: Account data</button>
+    <button type="button" data-proto-rej-vid>Reject: Video only</button>
+    <button type="button" data-proto-rej-bad>Reject: Unreadable</button>
+  `);
+  document.querySelector('[data-proto-import]')?.addEventListener('click', () => startFakeImport());
+  document.querySelector('[data-proto-rej-acct]')?.addEventListener('click', () => {
+    showError('This is the Account data package. DHM.fm needs Extended streaming history, the files named Streaming_History_Audio_….json.');
+  });
+  document.querySelector('[data-proto-rej-vid]')?.addEventListener('click', () => {
+    showError('No music plays in these files. DHM.fm imports music only for now.');
+  });
+  document.querySelector('[data-proto-rej-bad]')?.addEventListener('click', () => {
+    showError("Couldn't read report.zip as a Spotify export. Pick the .zip Spotify emailed you, or the JSON files inside it.");
+  });
+}
+
+function renderConnect() {
+  document.title = 'Connect Spotify – DHM.fm';
+  document.getElementById('app').innerHTML = `<div class="shell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="index.html" class="brand">DHM.fm</a>
+      </div>
+    </header>
+    <main class="connect-wrap">
+      <h1 class="page-title">Connect Spotify to start counting</h1>
+      <p class="prose">DHM.fm reads what you play through your own Spotify app. Your listening data stays on this server.</p>
+      <a href="index.html" class="btn btn-primary">Connect Spotify</a>
+      <p class="meta-text">Redirect URI in use: ${escapeHtml(REDIRECT_URI)}</p>
+    </main>
+  </div>`;
+  renderPrototypeBar();
+}
+
+applyTheme(getPrefs().theme);
+
+const page = document.body.dataset.page;
+if (page === 'home') renderHome();
+else if (page === 'track') renderTrack();
+else if (page === 'artist') renderArtist();
+else if (page === 'album') renderAlbum();
+else if (page === 'accuracy') renderAccuracy();
+else if (page === 'data') renderData();
+else if (page === 'connect') renderConnect();
