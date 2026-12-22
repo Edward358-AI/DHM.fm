@@ -241,10 +241,43 @@ const RANGE_META = [
   { key: '30d', label: '30 days', short: '30d', caption: 'Last 30 days' },
   { key: '12m', label: '12 months', short: '12m', caption: 'Last 12 months' },
   { key: 'all', label: 'All time', short: 'All', caption: 'All time' },
+  { key: 'custom', label: 'Custom', short: 'Custom', caption: 'Custom range' },
 ];
 
 export function rangeCaption(range) {
   return (RANGE_META.find((r) => r.key === range) || RANGE_META[2]).caption;
+}
+
+export function formatRangeDates(fromIso, toIso, prefs) {
+  const parse = (s) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  };
+  const a = parse(fromIso);
+  const b = parse(toIso);
+  if (a === null || b === null) return 'Custom range';
+  const locale = prefs.locale || 'en-US';
+  const da = new Date(a);
+  const db = new Date(b);
+  const sameYear = da.getUTCFullYear() === db.getUTCFullYear();
+  const fmtNoYr = (t) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(t);
+  const fmtWithYr = (t) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(t);
+  if (a === b) return fmtWithYr(a);
+  return sameYear ? `${fmtNoYr(a)} – ${fmtWithYr(b)}` : `${fmtWithYr(a)} – ${fmtWithYr(b)}`;
+}
+
+export function customRangeBar(fromIso, toIso, hidden = true) {
+  return `<div class="custom-range" data-custom-range${hidden ? ' hidden' : ''}>
+    <label class="custom-field">
+      <span class="meta-text">From</span>
+      <input type="date" class="input input--date" value="${escapeHtml(fromIso)}" min="2021-03-03" max="2026-12-21" data-custom-from>
+    </label>
+    <label class="custom-field">
+      <span class="meta-text">To</span>
+      <input type="date" class="input input--date" value="${escapeHtml(toIso)}" min="2021-03-03" max="2026-12-21" data-custom-to>
+    </label>
+    <div class="custom-range-err" data-custom-err hidden></div>
+  </div>`;
 }
 
 export function rangeSwitch(current) {
@@ -258,32 +291,57 @@ export function rangeSwitch(current) {
   </div>`;
 }
 
-function barLabel(bucket, range, prefs, now) {
-  if (range === 'today') return formatTime(bucket.start, prefs);
-  if (range === '7d' || range === '30d') {
-    return new Intl.DateTimeFormat(prefs.locale || 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(bucket.start);
+function barLabel(bucket, range, prefs, now, bucketMode) {
+  const locale = prefs.locale || 'en-US';
+  if (range === 'today' || (range === 'custom' && bucketMode === 'hour')) {
+    return formatTime(bucket.start, prefs);
   }
-  if (range === '12m') {
-    return new Intl.DateTimeFormat(prefs.locale || 'en-US', { month: 'short', year: 'numeric' }).format(bucket.start);
+  if (range === '7d' || range === '30d') {
+    return new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(bucket.start);
+  }
+  if (range === 'custom' && bucketMode === 'day') {
+    return new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(bucket.start);
+  }
+  if (range === '12m' || (range === 'custom' && bucketMode === 'month')) {
+    return new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(bucket.start);
   }
   return String(new Date(bucket.start).getUTCFullYear());
 }
 
-export function dayBars(b, range, prefs, now) {
+export function dayBars(b, range, prefs, now, bucketMode = null) {
   const maxMs = Math.max(1, ...b.map((x) => x.ms));
   const barsHtml = b.map((bucket, idx) => {
-    const isCurrent = idx === b.length - 1;
+    const isCurrent = range !== 'custom' && idx === b.length - 1;
     const h = bucket.ms > 0 ? Math.max(6, Math.round((bucket.ms / maxMs) * 100)) : 2;
-    const lbl = barLabel(bucket, range, prefs, now);
+    const lbl = barLabel(bucket, range, prefs, now, bucketMode);
     return `<div class="bar${isCurrent ? ' bar--current' : ''}" data-bar-idx="${idx}" data-ms="${bucket.ms}" data-label="${escapeHtml(lbl)}">
       <div class="bar-fill" style="height:${h}%;transform:scaleY(1)"></div>
     </div>`;
   }).join('');
 
-  const startLabel = b.length ? (range === 'today' ? formatTime(b[0].start, prefs) : range === 'all' ? String(new Date(b[0].start).getUTCFullYear()) : formatDate(b[0].start, prefs, now)) : '';
-  const endLabel = range === 'today' ? 'Now' : range === '12m' ? 'This month' : range === 'all' ? String(new Date(now).getUTCFullYear()) : 'Today';
+  const fmtUtcShort = (t) => new Intl.DateTimeFormat(prefs.locale || 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(t);
+  const fmtUtcMon = (t) => new Intl.DateTimeFormat(prefs.locale || 'en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(t);
+  let startLabel = '';
+  let endLabel = '';
+  if (b.length) {
+    if (range === 'custom') {
+      if (bucketMode === 'hour') {
+        startLabel = formatTime(b[0].start, prefs);
+        endLabel = formatTime(b[b.length - 1].start, prefs);
+      } else if (bucketMode === 'month') {
+        startLabel = fmtUtcMon(b[0].start);
+        endLabel = fmtUtcMon(b[b.length - 1].start);
+      } else {
+        startLabel = fmtUtcShort(b[0].start);
+        endLabel = fmtUtcShort(b[b.length - 1].start);
+      }
+    } else {
+      startLabel = range === 'today' ? formatTime(b[0].start, prefs) : range === 'all' ? String(new Date(b[0].start).getUTCFullYear()) : formatDate(b[0].start, prefs, now);
+      endLabel = range === 'today' ? 'Now' : range === '12m' ? 'This month' : range === 'all' ? String(new Date(now).getUTCFullYear()) : 'Today';
+    }
+  }
 
-  const srRows = b.map((bucket) => `<tr><td>${escapeHtml(barLabel(bucket, range, prefs, now))}</td><td>${escapeHtml(formatDhm(bucket.ms, prefs.unit, prefs.locale))}</td></tr>`).join('');
+  const srRows = b.map((bucket) => `<tr><td>${escapeHtml(barLabel(bucket, range, prefs, now, bucketMode))}</td><td>${escapeHtml(formatDhm(bucket.ms, prefs.unit, prefs.locale))}</td></tr>`).join('');
 
   return `<div class="bars-wrap">
     <div class="bars-readout" data-bars-readout aria-live="off">&nbsp;</div>

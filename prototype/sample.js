@@ -4,6 +4,7 @@ const DAY = 86_400_000;
 
 export const NOW = Date.parse('2026-12-21T14:02:00Z');
 export const REDIRECT_URI = 'https://your-server.ts.net:8443/callback';
+export const DEFAULT_CUSTOM = { from: '2026-11-01', to: '2026-12-14' };
 
 export const EXPERIMENTS = [
   { key: 'seek', name: 'Seek forward and back' },
@@ -148,8 +149,99 @@ function buildRanges() {
 
 export const RANGES_DATA = buildRanges();
 
-function scaleTopRows(range) {
-  const factor = { today: 0.04, '7d': 0.25, '30d': 1, '12m': 7.4, all: 22 }[range];
+function parseIsoDay(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const d = Number(m[3]);
+  const t = Date.UTC(y, mo, d);
+  const dt = new Date(t);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo || dt.getUTCDate() !== d) return null;
+  return t;
+}
+
+export function getCustomRangeData(fromIso, toIso) {
+  const fromStart = parseIsoDay(fromIso);
+  const toStart = parseIsoDay(toIso);
+  if (fromStart === null || toStart === null || fromStart > toStart) return null;
+  const nDays = Math.round((toStart - fromStart) / DAY) + 1;
+  const LIVE_CUTOFF = Date.UTC(2026, 10, 22);
+
+  let bucketMode;
+  let buckets;
+  if (nDays === 1) {
+    bucketMode = 'hour';
+    const seed = Math.floor(fromStart / DAY);
+    const totalMs = (120 + (Math.abs(seed * 37) % 130)) * MIN;
+    const weights = TODAY_WEIGHTS.map((w, i) => w + ((seed + i) % 3 === 0 ? 1 : 0));
+    buckets = makeBuckets(24, fromStart, HOUR, weights, totalMs);
+  } else if (nDays <= 90) {
+    bucketMode = 'day';
+    buckets = [];
+    for (let i = 0; i < nDays; i++) {
+      const start = fromStart + i * DAY;
+      const dayNum = Math.floor(start / DAY);
+      const mins = 150 + (Math.abs(dayNum * 79 + i * 17) % 240);
+      buckets.push({ start, end: start + DAY, ms: mins * MIN });
+    }
+  } else {
+    bucketMode = 'month';
+    buckets = [];
+    const d0 = new Date(fromStart);
+    const d1 = new Date(toStart);
+    let y = d0.getUTCFullYear();
+    let mo = d0.getUTCMonth();
+    const endY = d1.getUTCFullYear();
+    const endMo = d1.getUTCMonth();
+    while (y < endY || (y === endY && mo <= endMo)) {
+      const mStart = Date.UTC(y, mo, 1);
+      const mEnd = Date.UTC(y, mo + 1, 1);
+      const overlapStart = Math.max(mStart, fromStart);
+      const overlapEnd = Math.min(mEnd, toStart + DAY);
+      const daysInSlice = Math.max(1, Math.round((overlapEnd - overlapStart) / DAY));
+      const mins = daysInSlice * (180 + (Math.abs((y * 12 + mo) * 41) % 140));
+      buckets.push({ start: mStart, end: mEnd, ms: mins * MIN });
+      mo++;
+      if (mo > 11) { mo = 0; y++; }
+    }
+  }
+
+  const ms = buckets.reduce((s, b) => s + b.ms, 0);
+  let importMs = 0;
+  let liveRaw = 0;
+  for (const b of buckets) {
+    if (b.end <= LIVE_CUTOFF) importMs += b.ms;
+    else if (b.start >= LIVE_CUTOFF) liveRaw += b.ms;
+    else {
+      const frac = (LIVE_CUTOFF - b.start) / Math.max(1, b.end - b.start);
+      const imp = Math.floor((b.ms * frac) / MIN) * MIN;
+      importMs += imp;
+      liveRaw += b.ms - imp;
+    }
+  }
+  const estimated = liveRaw > 20 * MIN ? Math.min(15 * MIN, Math.max(MIN, Math.floor((liveRaw * 0.015) / MIN) * MIN)) : 0;
+  const live = liveRaw - estimated;
+  const streams = ms > 0 ? Math.max(1, Math.round(ms / 220_000)) : 0;
+  const shortPlays = Math.round(streams * 0.026);
+
+  return {
+    ms,
+    streams,
+    shortPlays,
+    bySource: { import: importMs, live, estimated },
+    buckets,
+    bucketMode,
+    fromStart,
+    toStart,
+    nDays,
+  };
+}
+
+function scaleTopRows(range, customMs) {
+  const factor = range === 'custom'
+    ? Math.max(0.03, (customMs || RANGES_DATA['30d'].ms) / RANGES_DATA['30d'].ms)
+    : { today: 0.04, '7d': 0.25, '30d': 1, '12m': 7.4, all: 22 }[range];
   const tracks = ALL_TRACKS.map((t, i) => {
     const baseMin = Math.max(4, Math.round(372 * Math.pow(0.935, i) * factor));
     const streams = Math.max(1, Math.round((baseMin * 60) / (t.trackMs / 1000)));
@@ -249,8 +341,8 @@ function scaleTopRows(range) {
   return { tracks, artists, albums };
 }
 
-export function getTopLists(range) {
-  return scaleTopRows(range);
+export function getTopLists(range, customMs) {
+  return scaleTopRows(range, customMs);
 }
 
 export const RECENT_PLAYS = (() => {

@@ -2,10 +2,12 @@ import { rollTo } from '../public/js/counter.js';
 import {
   NOW,
   REDIRECT_URI,
+  DEFAULT_CUSTOM,
   RANGES_DATA,
   RECENT_PLAYS,
   ACCURACY_DATA,
   DATA_PAGE_SAMPLE,
+  getCustomRangeData,
   getTopLists,
   getNowPlayingState,
   getTrackData,
@@ -16,6 +18,7 @@ import {
   escapeHtml,
   formatDhm,
   formatSrDuration,
+  formatRangeDates,
   formatClock,
   formatPct,
   formatCount,
@@ -28,6 +31,7 @@ import {
   sourceStrip,
   rangeCaption,
   rangeSwitch,
+  customRangeBar,
   dayBars,
   nowPlaying,
   rankedList,
@@ -44,7 +48,7 @@ import {
 } from './components.js';
 
 const params = new URLSearchParams(location.search);
-const VALID_RANGES = new Set(['today', '7d', '30d', '12m', 'all']);
+const VALID_RANGES = new Set(['today', '7d', '30d', '12m', 'all', 'custom']);
 const VALID_STATES = new Set(['playing', 'paused', 'idle', 'rate-limited', 'disconnected', 'offline', 'empty']);
 const VALID_UNITS = new Set(['dhm', 'hm', 'm']);
 
@@ -342,26 +346,38 @@ function renderHome() {
   let activeTab = 'tracks';
   let recentShown = 20;
 
+  let customFrom = params.get('from') || localStorage.getItem('dhm_custom_from') || DEFAULT_CUSTOM.from;
+  let customTo = params.get('to') || localStorage.getItem('dhm_custom_to') || DEFAULT_CUSTOM.to;
+  if (!getCustomRangeData(customFrom, customTo)) {
+    customFrom = DEFAULT_CUSTOM.from;
+    customTo = DEFAULT_CUSTOM.to;
+  }
+
+  const captionFor = (r) => (r === 'custom' ? formatRangeDates(customFrom, customTo, prefs) : rangeCaption(r));
+
   const getRangeBundle = (r) => {
+    const raw = r === 'custom' ? getCustomRangeData(customFrom, customTo) : RANGES_DATA[r];
     if (isEmpty) {
       return {
         ms: 0,
         streams: 0,
         shortPlays: 0,
         bySource: { import: 0, live: 0, estimated: 0 },
-        buckets: RANGES_DATA[r].buckets.map((b) => ({ ...b, ms: 0 })),
+        buckets: raw.buckets.map((b) => ({ ...b, ms: 0 })),
+        bucketMode: raw.bucketMode || null,
       };
     }
-    return RANGES_DATA[r];
+    return raw;
   };
 
   const renderInner = (r) => {
     const bundle = getRangeBundle(r);
-    const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(r);
+    const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(r, bundle.ms);
     const meta = isEmpty
       ? ''
       : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
-    const srText = formatSrDuration(bundle.ms, prefs.unit, rangeCaption(r).toLowerCase());
+    const cap = captionFor(r);
+    const srText = formatSrDuration(bundle.ms, prefs.unit, cap.toLowerCase());
 
     const emptyNotice = isEmpty
       ? `<div class="card" style="display:flex;flex-direction:column;gap:12px;">
@@ -386,10 +402,11 @@ function renderHome() {
     return `<div class="split">
       <div class="rail">
         <div class="sticky-range">${rangeSwitch(r)}</div>
-        <div data-counter-wrap>${counter(bundle.ms, { id: 'home-counter', size: 'full', unit: prefs.unit, caption: rangeCaption(r), meta, srText, live: homeState === 'playing' })}</div>
+        ${customRangeBar(customFrom, customTo, r !== 'custom')}
+        <div data-counter-wrap>${counter(bundle.ms, { id: 'home-counter', size: 'full', unit: prefs.unit, caption: cap, meta, srText, live: homeState === 'playing' })}</div>
         ${emptyNotice}
         <div data-source-wrap>${sourceStrip(bundle.bySource, prefs)}</div>
-        <div data-bars-wrap>${dayBars(bundle.buckets, r, prefs, NOW)}</div>
+        <div data-bars-wrap>${dayBars(bundle.buckets, r, prefs, NOW, bundle.bucketMode)}</div>
         ${npHtml}
       </div>
       <div class="content">
@@ -436,8 +453,8 @@ function renderHome() {
   }
 
   const wireHomeInteractive = () => {
-    const refreshRangeLists = (range) => {
-      const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(range);
+    const refreshRangeLists = (range, customMs) => {
+      const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(range, customMs);
       for (const kind of ['tracks', 'artists', 'albums']) {
         const panel = document.querySelector(`[data-top-panel="${kind}"]`);
         const wasExpanded = panel.querySelector('[data-toggle-50]')?.dataset.expanded === 'true';
@@ -454,19 +471,33 @@ function renderHome() {
       wireShow50();
     };
 
-    wireSegmented(document.querySelector('[data-seg="range"]'), (btn) => {
-      const nextRange = btn.dataset.range;
-      if (!nextRange || nextRange === currentRange) return;
+    const applyHomeRange = (nextRange, animateBars = true) => {
       currentRange = nextRange;
       localStorage.setItem('dhm_range', nextRange);
       const url = new URL(location.href);
       url.searchParams.set('range', nextRange);
+      const customBox = document.querySelector('[data-custom-range]');
+      const customErr = document.querySelector('[data-custom-err]');
+      if (nextRange === 'custom') {
+        if (customBox) customBox.hidden = false;
+        if (customErr) customErr.hidden = true;
+        localStorage.setItem('dhm_custom_from', customFrom);
+        localStorage.setItem('dhm_custom_to', customTo);
+        url.searchParams.set('from', customFrom);
+        url.searchParams.set('to', customTo);
+      } else {
+        if (customBox) customBox.hidden = true;
+        if (customErr) customErr.hidden = true;
+        url.searchParams.delete('from');
+        url.searchParams.delete('to');
+      }
       history.replaceState(null, '', url);
 
       const bundle = getRangeBundle(nextRange);
       baseMs = bundle.ms;
+      const cap = captionFor(nextRange);
       const cEl = counterEl();
-      cEl.querySelector('.counter-caption').textContent = rangeCaption(nextRange);
+      cEl.querySelector('.counter-caption').textContent = cap;
       const metaEl = cEl.querySelector('.counter-meta');
       if (metaEl) {
         metaEl.textContent = isEmpty ? '' : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
@@ -474,36 +505,65 @@ function renderHome() {
       rollTo(cEl, bundle.ms, {
         unit: prefs.unit,
         durationMs: 720,
-        srText: formatSrDuration(bundle.ms, prefs.unit, rangeCaption(nextRange).toLowerCase()),
+        srText: formatSrDuration(bundle.ms, prefs.unit, cap.toLowerCase()),
       });
 
       document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource, prefs);
       const barsWrap = document.querySelector('[data-bars-wrap]');
-      barsWrap.innerHTML = dayBars(bundle.buckets, nextRange, prefs, NOW);
-      // Animate bars growing from baseline
-      for (const fill of barsWrap.querySelectorAll('.bar-fill')) {
-        fill.style.transform = 'scaleY(0)';
-      }
-      requestAnimationFrame(() => {
+      barsWrap.innerHTML = dayBars(bundle.buckets, nextRange, prefs, NOW, bundle.bucketMode);
+      if (animateBars) {
         for (const fill of barsWrap.querySelectorAll('.bar-fill')) {
-          fill.style.transform = 'scaleY(1)';
+          fill.style.transform = 'scaleY(0)';
         }
-      });
+        requestAnimationFrame(() => {
+          for (const fill of barsWrap.querySelectorAll('.bar-fill')) {
+            fill.style.transform = 'scaleY(1)';
+          }
+        });
+      }
       wireBars();
-      refreshRangeLists(nextRange);
+      refreshRangeLists(nextRange, bundle.ms);
+    };
+
+    wireSegmented(document.querySelector('[data-seg="range"]'), (btn) => {
+      const nextRange = btn.dataset.range;
+      if (!nextRange || nextRange === currentRange) return;
+      applyHomeRange(nextRange, true);
     });
+
+    const fromInput = document.querySelector('[data-custom-from]');
+    const toInput = document.querySelector('[data-custom-to]');
+    const onDateChange = () => {
+      const f = fromInput?.value;
+      const t = toInput?.value;
+      if (!f || !t) return;
+      const errEl = document.querySelector('[data-custom-err]');
+      if (!getCustomRangeData(f, t)) {
+        if (errEl) {
+          errEl.textContent = 'Start date must be on or before end date';
+          errEl.hidden = false;
+        }
+        return;
+      }
+      customFrom = f;
+      customTo = t;
+      applyHomeRange('custom', true);
+    };
+    fromInput?.addEventListener('change', onDateChange);
+    toInput?.addEventListener('change', onDateChange);
 
     wireUnitSwitch(prefs, (unit) => {
       const bundle = getRangeBundle(currentRange);
+      const cap = captionFor(currentRange);
       rollTo(counterEl(), baseMs, {
         unit,
         durationMs: 480,
-        srText: formatSrDuration(baseMs, unit, rangeCaption(currentRange).toLowerCase()),
+        srText: formatSrDuration(baseMs, unit, cap.toLowerCase()),
       });
       document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource, prefs);
-      document.querySelector('[data-bars-wrap]').innerHTML = dayBars(bundle.buckets, currentRange, prefs, NOW);
+      document.querySelector('[data-bars-wrap]').innerHTML = dayBars(bundle.buckets, currentRange, prefs, NOW, bundle.bucketMode);
       wireBars();
-      refreshRangeLists(currentRange);
+      refreshRangeLists(currentRange, bundle.ms);
     });
 
     wireSegmented(document.querySelector('[data-seg="top"]'), (btn) => {

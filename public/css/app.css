@@ -473,6 +473,17 @@ input, select {
   width: 100%;
 }
 
+.seg--range {
+  display: flex;
+  width: 100%;
+}
+
+.seg--range .seg-btn {
+  flex: 1 1 auto;
+  padding: 0 7px;
+  font-size: 13px;
+}
+
 .seg-thumb {
   position: absolute;
   top: 2px;
@@ -513,9 +524,9 @@ input, select {
   display: none;
 }
 
-@media (max-width: 359px) {
-  .seg-btn {
-    padding: 0 6px;
+@media (max-width: 479px) {
+  .seg--range .seg-btn {
+    padding: 0 5px;
     font-size: 13px;
   }
   .seg--range .seg-label-full {
@@ -524,6 +535,42 @@ input, select {
   .seg--range .seg-label-short {
     display: inline;
   }
+}
+
+@media (max-width: 359px) {
+  .seg-btn {
+    padding: 0 6px;
+    font-size: 13px;
+  }
+  .seg--range .seg-btn {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+}
+
+.custom-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.custom-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.custom-range-err {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--neg);
+}
+
+.input--date {
+  min-width: 0;
+  padding: 8px 10px;
 }
 
 /* Counter (Moment 1) */

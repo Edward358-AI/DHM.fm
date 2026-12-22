@@ -204,7 +204,7 @@ No search in phase 1 (not in the plan). Every entity is reachable from top lists
 
 ### URLs
 
-- `/` Home, `?range=today|7d|30d|12m|all` (also remembered in localStorage)
+- `/` Home, `?range=today|7d|30d|12m|all|custom` (with `&from=YYYY-MM-DD&to=YYYY-MM-DD` when `custom`, also remembered in localStorage)
 - `/track/:spotifyTrackId`
 - `/artist/:name` (URL-encoded primary artist name, matching the plan's name grouping)
 - `/album/:artist/:album`
@@ -251,12 +251,13 @@ Directly under every counter.
 
 ### Range switch
 
-Segmented control: `Today`, `7 days`, `30 days`, `12 months`, `All time`. All rolling windows ending now, except Today (since local midnight).
+Segmented control: `Today`, `7 days`, `30 days`, `12 months`, `All time`, `Custom`. All rolling windows ending now, except Today (since local midnight) and Custom (inclusive local dates).
 
 - Track `--ink-3`, thumb `--ink-1` with hairline (dark) or white with the small light shadow (light). Selected label `--text-1`, others `--text-2`.
 - The thumb slides and resizes to the new segment (200ms). Labels never move.
 - Sticky under the top bar on phone so the range is always visible while scrolling lists.
-- At 320px wide, labels shorten to `Today`, `7d`, `30d`, `12m`, `All`.
+- On narrow phones (< 480px wide), labels shorten to `Today`, `7d`, `30d`, `12m`, `All`, `Custom`.
+- Selecting `Custom` opens an inline `From` / `To` date row directly below the switch.
 
 ### Day bars
 
@@ -269,6 +270,7 @@ A small bar chart under the source strip: the counter's total, split over time.
 | 30 days | 30 days |
 | 12 months | 12 months |
 | All time | one per year |
+| Custom | 24 hours (1 day), daily (≤ 90 days), or monthly (> 90 days) |
 
 - Height 48, gap 2, radius 2. Bars `--text-3`; the current hour/day/month in `--amber`. No axis labels except first and last under the ends (`Nov 21`, `Today`) in 13px `--text-3`.
 - **Scrub:** drag across the bars (mouse or touch) and the counter swaps instantly to that bar's value with a label above the bar (`Thu, Dec 17   3h 12m`). Release and the counter rolls back to the range total. On touch, scrubbing starts only on a horizontal drag, so vertical page scroll keeps working (`touch-action: pan-y`). Keyboard: arrows move bar by bar when the chart is focused.
