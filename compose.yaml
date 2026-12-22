@@ -1,0 +1,16 @@
+services:
+  dhm:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: ${TZ:-UTC}
+      DATA_DIR: /data
+      PORT: "8787"
+    # This machine only. The app has no password; Tailscale serve is the way in.
+    ports: ["127.0.0.1:${HOST_PORT:-8787}:8787"]
+    volumes: ["./data:/data"]
+    # Time to save the song in progress before Docker stops it.
+    stop_grace_period: 30s
+    logging:
+      options: { max-size: 10m, max-file: "3" }
