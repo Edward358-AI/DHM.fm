@@ -146,6 +146,10 @@ button, input, select {
   color: inherit;
 }
 
+a, button, input, select {
+  touch-action: manipulation;
+}
+
 input, select {
   font-size: 16px;
 }
@@ -1105,6 +1109,9 @@ input, select {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition: background-color 140ms var(--ease);
 }
 
