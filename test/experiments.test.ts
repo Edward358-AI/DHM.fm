@@ -52,6 +52,7 @@ test('experiment goes running -> waiting -> done', () => {
           reasonEnd: null,
         },
       ],
+      spans: [{ start: t1 + 30_000 - 120_000, end: t1 + 30_000 }],
     },
     t1 + 60_000,
   );
@@ -87,6 +88,7 @@ test('experiment counts superseded live plays as tracked', () => {
     msPlayed: 100_000,
     source: 'live',
     estimated: false,
+    seenUntil: null,
   });
 
   runImport(
@@ -109,6 +111,7 @@ test('experiment counts superseded live plays as tracked', () => {
           reasonEnd: null,
         },
       ],
+      spans: [{ start: t1 - 125_000, end: t1 }],
     },
     t1 + 60_000,
   );

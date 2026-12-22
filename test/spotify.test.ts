@@ -243,3 +243,15 @@ test('recentlyPlayed maps items and skips local files', async () => {
   ]);
   db.close();
 });
+
+test('a request with no answer times out', async () => {
+  const db = openDb(':memory:');
+  setSetting(db, 'refresh_token', 'rt1');
+  const fetchFn: typeof fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new Error('aborted')));
+    });
+  const client = new SpotifyClient(db, cfg, fetchFn, () => 1_000, 50);
+  await assert.rejects(() => client.currentlyPlaying());
+  db.close();
+});

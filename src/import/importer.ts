@@ -35,8 +35,19 @@ function toSqlFlag(v: boolean | null): number | null {
   return v === null ? null : v ? 1 : 0;
 }
 
+function spanCondition(spans: { start: number; end: number }[]): { sql: string; params: number[] } {
+  if (spans.length === 0) return { sql: '0', params: [] };
+  const parts: string[] = [];
+  const params: number[] = [];
+  for (const s of spans) {
+    parts.push('((started_at + ended_at) / 2.0) BETWEEN ? AND ?');
+    params.push(s.start, s.end);
+  }
+  return { sql: `(${parts.join(' OR ')})`, params };
+}
+
 export function previewImport(db: DatabaseSync, parsed: ParsedExport): ImportPreview {
-  const { rows } = parsed;
+  const { rows, spans } = parsed;
   const { rangeStart, rangeEnd } = rangeBounds(rows);
   if (rows.length === 0) {
     return {
@@ -75,18 +86,21 @@ export function previewImport(db: DatabaseSync, parsed: ParsedExport): ImportPre
 
   let replacesLive = 0;
   let replacesEstimated = 0;
-  const replaced = db
-    .prepare(
-      `SELECT source, COUNT(*) AS n FROM plays
-       WHERE source IN ('live', 'backstop')
-         AND superseded_by IS NULL
-         AND ended_at BETWEEN ? AND ?
-       GROUP BY source`,
-    )
-    .all(rangeStart, rangeEnd) as Array<{ source: string; n: number }>;
-  for (const r of replaced) {
-    if (r.source === 'live') replacesLive = r.n;
-    else if (r.source === 'backstop') replacesEstimated = r.n;
+  const span = spanCondition(spans);
+  if (spans.length > 0) {
+    const replaced = db
+      .prepare(
+        `SELECT source, COUNT(*) AS n FROM plays
+         WHERE source IN ('live', 'backstop')
+           AND superseded_by IS NULL
+           AND ${span.sql}
+         GROUP BY source`,
+      )
+      .all(...span.params) as Array<{ source: string; n: number }>;
+    for (const r of replaced) {
+      if (r.source === 'live') replacesLive = r.n;
+      else if (r.source === 'backstop') replacesEstimated = r.n;
+    }
   }
 
   return {
@@ -105,8 +119,9 @@ export function runImport(
   parsed: ParsedExport,
   now: number = Date.now(),
 ): ImportResult {
-  const { rows, fileNames } = parsed;
+  const { rows, fileNames, spans } = parsed;
   const { rangeStart, rangeEnd } = rangeBounds(rows);
+  const span = spanCondition(spans);
 
   db.exec('BEGIN');
   try {
@@ -145,16 +160,19 @@ export function runImport(
       playsAdded += Number(res.changes);
     }
 
-    const supRes = db
-      .prepare(
-        `UPDATE plays
-         SET superseded_by = ?
-         WHERE source IN ('live', 'backstop')
-           AND superseded_by IS NULL
-           AND ended_at BETWEEN ? AND ?`,
-      )
-      .run(importId, rangeStart, rangeEnd);
-    const superseded = Number(supRes.changes);
+    let superseded = 0;
+    if (spans.length > 0) {
+      const supRes = db
+        .prepare(
+          `UPDATE plays
+           SET superseded_by = ?
+           WHERE source IN ('live', 'backstop')
+             AND superseded_by IS NULL
+             AND ${span.sql}`,
+        )
+        .run(importId, ...span.params);
+      superseded = Number(supRes.changes);
+    }
 
     db.prepare(
       `UPDATE imports

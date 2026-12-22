@@ -89,6 +89,7 @@ export class SpotifyClient {
   private cfg: Config;
   private fetchFn: typeof fetch;
   private now: () => number;
+  private timeoutMs: number;
   private accessToken: string | null = null;
   private expiresAt = 0;
 
@@ -97,11 +98,13 @@ export class SpotifyClient {
     cfg: Config,
     fetchFn: typeof fetch = fetch,
     now: () => number = () => Date.now(),
+    timeoutMs = 10_000,
   ) {
     this.db = db;
     this.cfg = cfg;
     this.fetchFn = fetchFn;
     this.now = now;
+    this.timeoutMs = timeoutMs;
   }
 
   async currentlyPlaying(): Promise<Sample> {
@@ -168,6 +171,7 @@ export class SpotifyClient {
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: body.toString(),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
     const text = await res.text();
     let json: Record<string, unknown> = {};
@@ -198,6 +202,7 @@ export class SpotifyClient {
     const token = await this.getToken();
     const res = await this.fetchFn(`${API_BASE}${path}`, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
 
     if (res.status === 401 && !retried) {

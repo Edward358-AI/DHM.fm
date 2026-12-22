@@ -119,4 +119,35 @@ test('finish converts current play to live Play', () => {
   assert.equal(play.trackMs, 200_000);
   assert.equal(play.estimated, false);
   assert.equal(play.msPlayed, 5_000);
+  assert.equal(play.seenUntil, 6_000);
+});
+
+test('opening Spotify on a paused song counts nothing (pure)', () => {
+  const { state, finished } = run([
+    { at: 0, trackId: null },
+    { at: 30_100, trackId: null },
+    t(60_200, 'x', 100_000, false),
+    t(65_200, 'x', 100_000, false),
+    { at: 70_200, trackId: null },
+  ]);
+  assert.equal(state.current, null);
+  assert.equal(finished.length, 1);
+  assert.equal(finished[0].msPlayed, 0);
+});
+
+test('a song paused overnight ends when it was paused (pure)', () => {
+  const tStart = Date.parse('2026-12-20T23:00:00Z');
+  const tPause = Date.parse('2026-12-20T23:03:00Z');
+  const tNext = Date.parse('2026-12-21T08:00:00Z');
+  const { state, finished } = run([
+    t(tStart, 'x', 0, true),
+    t(tPause, 'x', 180_000, false),
+    t(tNext - 30_000, 'x', 180_000, false),
+    t(tNext, 'y', 0, true),
+  ]);
+  assert.equal(finished.length, 1);
+  assert.equal(finished[0].endedAt, tPause);
+  assert.equal(finished[0].seenUntil, tNext - 30_000);
+  assert.equal(finished[0].msPlayed, 180_000);
+  assert.equal(state.current?.trackId, 'y');
 });

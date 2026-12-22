@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { insertPlay } from '../db.ts';
+import { insertPlay, type Play } from '../db.ts';
 import { NotConnected, RateLimited, type RecentItem, type SpotifyClient } from '../spotify.ts';
 import { finish, step, type Current, type TrackerState } from './plays.ts';
 
@@ -27,7 +27,7 @@ export function backstop(
   const matchStmt = db.prepare(
     `SELECT 1 FROM plays
      WHERE superseded_by IS NULL AND track_id = ?
-       AND ? BETWEEN started_at - ? AND ended_at + ?
+       AND ? BETWEEN started_at - ? AND COALESCE(seen_until, ended_at) + ?
      LIMIT 1`,
   );
   let added = 0;
@@ -50,6 +50,7 @@ export function backstop(
       msPlayed: item.durationMs,
       source: 'backstop',
       estimated: true,
+      seenUntil: null,
     });
     added++;
   }
@@ -65,7 +66,8 @@ export class Poller {
   private quota = false;
   private retryAt: number | null = null;
   private lastPollAt: number | null = null;
-  private lastBackstopAt: number | null = null;
+  private liveRetryAt: number | null = null;
+  private nextBackstopAt = 0;
   private idleSince: number | null = null;
   private running = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -118,53 +120,98 @@ export class Poller {
     }
     if (this.inFlight) await this.inFlight;
     if (this.trackerState.current) {
-      insertPlay(this.db, finish(this.trackerState.current));
+      this.savePlay(finish(this.trackerState.current));
       this.trackerState = { ...this.trackerState, current: null };
     }
   }
 
+  private savePlay(play: Play): void {
+    if (play.msPlayed > 0) insertPlay(this.db, play);
+  }
+
   private async poll(): Promise<number> {
     const t = this.now();
-    this.lastPollAt = t;
-    try {
-      const sample = await this.source.currentlyPlaying();
-      const next = step(this.trackerState, sample);
-      this.trackerState = next.state;
-      for (const play of next.finished) {
-        insertPlay(this.db, play);
-      }
+    let liveDelay = POLL_IDLE_MS;
+    let skipBackstop = false;
 
-      if (this.lastBackstopAt === null || t - this.lastBackstopAt >= BACKSTOP_INTERVAL_MS) {
-        const recent = await this.source.recentlyPlayed();
-        backstop(this.db, recent, this.trackerState.current);
-        this.lastBackstopAt = t;
-      }
-
-      this.state = 'ok';
-      this.quota = false;
-      this.retryAt = null;
-
-      if (this.trackerState.current?.lastPlaying) {
-        this.idleSince = null;
-        return POLL_ACTIVE_MS;
-      }
-      if (this.idleSince === null) this.idleSince = t;
-      return t - this.idleSince >= IDLE_THRESHOLD_MS ? POLL_IDLE_MS : POLL_ACTIVE_MS;
-    } catch (err) {
-      if (err instanceof RateLimited) {
-        this.state = 'rate-limited';
-        this.quota = err.quota;
-        this.retryAt = t + err.retryAfterS * 1000;
-        return err.retryAfterS * 1000;
-      }
-      if (err instanceof NotConnected) {
-        this.state = 'disconnected';
+    if (this.liveRetryAt !== null && t < this.liveRetryAt) {
+      liveDelay = this.liveRetryAt - t;
+    } else {
+      try {
+        const sample = await this.source.currentlyPlaying();
+        this.lastPollAt = t;
+        this.liveRetryAt = null;
+        const next = step(this.trackerState, sample);
+        this.trackerState = next.state;
+        for (const play of next.finished) this.savePlay(play);
+        this.state = 'ok';
         this.quota = false;
         this.retryAt = null;
-        return POLL_IDLE_MS;
+
+        if (this.trackerState.current?.lastPlaying) {
+          this.idleSince = null;
+          liveDelay = POLL_ACTIVE_MS;
+        } else {
+          if (this.idleSince === null) this.idleSince = t;
+          liveDelay = t - this.idleSince >= IDLE_THRESHOLD_MS ? POLL_IDLE_MS : POLL_ACTIVE_MS;
+        }
+      } catch (err) {
+        if (err instanceof RateLimited) {
+          const waitMs = err.retryAfterS * 1000;
+          this.state = 'rate-limited';
+          this.quota = err.quota;
+          this.retryAt = t + waitMs;
+          this.liveRetryAt = t + waitMs;
+          liveDelay = waitMs;
+          if (!err.quota) {
+            this.nextBackstopAt = Math.max(this.nextBackstopAt, t + waitMs);
+            skipBackstop = true;
+          }
+        } else if (err instanceof NotConnected) {
+          this.state = 'disconnected';
+          this.quota = false;
+          this.retryAt = null;
+          this.liveRetryAt = null;
+          liveDelay = POLL_IDLE_MS;
+          this.nextBackstopAt = Math.max(this.nextBackstopAt, t + POLL_IDLE_MS);
+          skipBackstop = true;
+        } else {
+          console.error('Tracker poll error:', err);
+          liveDelay = POLL_IDLE_MS;
+          skipBackstop = true;
+        }
       }
-      console.error('Tracker poll error:', err);
-      return POLL_IDLE_MS;
     }
+
+    if (!skipBackstop && t >= this.nextBackstopAt) {
+      try {
+        const recent = await this.source.recentlyPlayed();
+        backstop(this.db, recent, this.trackerState.current);
+        this.nextBackstopAt = t + BACKSTOP_INTERVAL_MS;
+      } catch (err) {
+        if (err instanceof RateLimited) {
+          const waitMs = err.retryAfterS * 1000;
+          this.nextBackstopAt = t + waitMs;
+          if (!err.quota) {
+            this.state = 'rate-limited';
+            this.quota = false;
+            this.retryAt = t + waitMs;
+            this.liveRetryAt = Math.max(this.liveRetryAt ?? 0, t + waitMs);
+            liveDelay = Math.max(liveDelay, waitMs);
+          }
+        } else if (err instanceof NotConnected) {
+          this.state = 'disconnected';
+          this.quota = false;
+          this.retryAt = null;
+          this.nextBackstopAt = t + POLL_IDLE_MS;
+        } else {
+          console.error('Backstop poll error:', err);
+          this.nextBackstopAt = t + BACKSTOP_INTERVAL_MS;
+        }
+      }
+    }
+
+    const backstopDelay = Math.max(0, this.nextBackstopAt - t);
+    return Math.min(liveDelay, backstopDelay);
   }
 }

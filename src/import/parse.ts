@@ -18,6 +18,7 @@ export type ImportRow = {
 export type ParsedExport = {
   rows: ImportRow[];
   fileNames: string[];
+  spans: { start: number; end: number }[];
 };
 
 export class ImportError extends Error {}
@@ -83,6 +84,7 @@ export function parseExport(files: { name: string; bytes: Uint8Array }[]): Parse
   const decoder = new TextDecoder();
   const rows: ImportRow[] = [];
   const fileNames: string[] = [];
+  const spans: { start: number; end: number }[] = [];
 
   for (const entry of audio) {
     fileNames.push(entry.name);
@@ -93,6 +95,9 @@ export function parseExport(files: { name: string; bytes: Uint8Array }[]): Parse
       throw unreadableError(entry.name);
     }
     if (!Array.isArray(parsed)) throw unreadableError(entry.name);
+
+    let spanStart = Infinity;
+    let spanEnd = -Infinity;
 
     for (const raw of parsed) {
       if (!raw || typeof raw !== 'object') continue;
@@ -107,13 +112,18 @@ export function parseExport(files: { name: string; bytes: Uint8Array }[]): Parse
       const endedAt = typeof item.ts === 'string' ? Date.parse(item.ts) : NaN;
       if (!Number.isFinite(endedAt)) continue;
 
+      const ms = Math.trunc(msPlayed);
+      const startedAt = endedAt - ms;
+      if (startedAt < spanStart) spanStart = startedAt;
+      if (endedAt > spanEnd) spanEnd = endedAt;
+
       rows.push({
         trackId,
         trackName: toStringOrNull(item.master_metadata_track_name) ?? '(unknown)',
         artistName: toStringOrNull(item.master_metadata_album_artist_name) ?? '(unknown)',
         albumName: toStringOrNull(item.master_metadata_album_album_name) ?? '(unknown)',
         endedAt,
-        msPlayed: Math.trunc(msPlayed),
+        msPlayed: ms,
         skipped: toBoolOrNull(item.skipped),
         offline: toBoolOrNull(item.offline),
         shuffle: toBoolOrNull(item.shuffle),
@@ -122,11 +132,15 @@ export function parseExport(files: { name: string; bytes: Uint8Array }[]): Parse
         reasonEnd: toStringOrNull(item.reason_end),
       });
     }
+
+    if (spanStart <= spanEnd) {
+      spans.push({ start: spanStart, end: spanEnd });
+    }
   }
 
   if (rows.length === 0) {
     throw new ImportError('No music plays in these files. DHM.fm imports music only for now.');
   }
 
-  return { rows, fileNames };
+  return { rows, fileNames, spans };
 }

@@ -46,6 +46,7 @@ function addPlay(
     msPlayed: o.msPlayed,
     source: o.source ?? 'live',
     estimated: (o.source ?? 'live') === 'backstop',
+    seenUntil: null,
   });
   if (o.supersededBy != null) {
     db.prepare('UPDATE plays SET superseded_by = ? WHERE id = last_insert_rowid()').run(o.supersededBy);
@@ -217,5 +218,24 @@ test('trackPage is null for an unknown track', () => {
   assert.equal(tp?.trackName, 'New Name');
   assert.equal(tp?.summary.ms, 90_000);
   assert.equal(trackPlays(db, 't1').length, 2);
+  db.close();
+});
+
+test('ranges start on whole days and months', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  assert.equal(rangeStart('7d', now), Date.parse('2026-12-15T00:00:00Z'));
+  assert.equal(rangeStart('30d', now), Date.parse('2026-11-22T00:00:00Z'));
+  assert.equal(rangeStart('12m', now), Date.parse('2026-01-01T00:00:00Z'));
+});
+
+test('every bar holds only plays from its own time', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  addPlay(db, { trackId: 'old', endedAt: Date.parse('2025-12-25T10:00:00Z'), msPlayed: 444_000 });
+  addPlay(db, { trackId: 'cur', endedAt: Date.parse('2026-02-10T10:00:00Z'), msPlayed: 120_000 });
+  const t = totals(db, '12m', now);
+  const b = buckets(db, '12m', now);
+  assert.equal(t.ms, 120_000);
+  assert.equal(b.reduce((acc, row) => acc + row.ms, 0), 120_000);
   db.close();
 });

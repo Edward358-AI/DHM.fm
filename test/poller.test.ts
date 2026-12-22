@@ -175,7 +175,7 @@ test('rate limit waits Retry-After', async () => {
     quota: false,
     retryAt: 62_000,
     current: null,
-    lastPollAt: 50_000,
+    lastPollAt: null,
   });
   db.close();
 });
@@ -242,5 +242,225 @@ test('stop() saves the in-progress play', async () => {
     rows.map((r) => ({ ...r })),
     [{ track_id: 'x', ms_played: 15_000, ended_at: 15_000 }],
   );
+  db.close();
+});
+
+test('opening Spotify on a paused song counts nothing', async () => {
+  const db = openDb(':memory:');
+  let now = 0;
+  const seq: Sample[] = [
+    { at: 0, trackId: null },
+    { at: 30_100, trackId: null },
+    sample(60_200, 'x', 100_000, false),
+    sample(65_200, 'x', 100_000, false),
+    { at: 70_200, trackId: null },
+  ];
+  let idx = 0;
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      return seq[idx++];
+    },
+    async recentlyPlayed() {
+      return [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  for (const s of seq) {
+    now = s.at;
+    await poller.runOnce();
+  }
+  await poller.stop();
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM plays').get()?.n, 0);
+  db.close();
+});
+
+test('a song paused overnight ends when it was paused', async () => {
+  process.env.TZ = 'UTC';
+  const { totals } = await import('../src/stats.ts');
+  const db = openDb(':memory:');
+  const tStart = Date.parse('2026-12-20T23:00:00Z');
+  const tPause = Date.parse('2026-12-20T23:03:00Z');
+  const tMorning = Date.parse('2026-12-21T08:00:00Z');
+  let now = tStart;
+  let cur: Sample = sample(tStart, 'x', 0, true);
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      return cur;
+    },
+    async recentlyPlayed() {
+      return [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  await poller.runOnce();
+  now = tPause;
+  cur = sample(tPause, 'x', 180_000, false);
+  await poller.runOnce();
+  now = tMorning - 30_000;
+  cur = sample(now, 'x', 180_000, false);
+  await poller.runOnce();
+  now = tMorning;
+  cur = sample(tMorning, 'y', 0, true);
+  await poller.runOnce();
+
+  const row = db.prepare('SELECT ended_at, ms_played, seen_until FROM plays WHERE track_id = ?').get('x') as {
+    ended_at: number;
+    ms_played: number;
+    seen_until: number | null;
+  };
+  assert.deepEqual({ ...row }, { ended_at: tPause, ms_played: 180_000, seen_until: tMorning - 30_000 });
+  assert.equal(totals(db, 'today', Date.parse('2026-12-21T09:00:00Z')).ms, 0);
+  db.close();
+});
+
+test('a song paused overnight is not added again by the backstop', async () => {
+  const db = openDb(':memory:');
+  const tStart = Date.parse('2026-12-20T23:00:00Z');
+  const tPause = Date.parse('2026-12-20T23:03:00Z');
+  const tMorning = Date.parse('2026-12-21T08:00:00Z');
+  let now = tStart;
+  let cur: Sample = sample(tStart, 'x', 0, true);
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      return cur;
+    },
+    async recentlyPlayed() {
+      return [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  await poller.runOnce();
+  now = tPause;
+  cur = sample(tPause, 'x', 180_000, false);
+  await poller.runOnce();
+  now = tMorning - 30_000;
+  cur = sample(now, 'x', 180_000, false);
+  await poller.runOnce();
+  now = tMorning;
+  cur = sample(tMorning, 'y', 0, true);
+  await poller.runOnce();
+
+  assert.equal(backstop(db, [recent('x', tMorning)], null), 0);
+  db.close();
+});
+
+test('backstop quota leaves live checks running', async () => {
+  const db = openDb(':memory:');
+  let now = 10_000;
+  let liveCalls = 0;
+  let recentCalls = 0;
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      liveCalls++;
+      return sample(now, 'x', 10_000, true);
+    },
+    async recentlyPlayed() {
+      recentCalls++;
+      throw new RateLimited(3600, true);
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  assert.equal(await poller.runOnce(), 5_000);
+  assert.equal(poller.status().state, 'ok');
+  now += 5_000;
+  assert.equal(await poller.runOnce(), 5_000);
+  assert.equal(liveCalls, 2);
+  assert.equal(recentCalls, 1);
+  db.close();
+});
+
+test('live quota keeps the backstop running', async () => {
+  const db = openDb(':memory:');
+  let now = 10_000;
+  let liveCalls = 0;
+  let recentCalls = 0;
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      liveCalls++;
+      throw new RateLimited(3600, true);
+    },
+    async recentlyPlayed() {
+      recentCalls++;
+      return [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  assert.equal(await poller.runOnce(), 300_000);
+  assert.equal(poller.status().state, 'rate-limited');
+  assert.equal(poller.status().quota, true);
+  now += 300_000;
+  assert.equal(await poller.runOnce(), 300_000);
+  assert.equal(liveCalls, 1);
+  assert.equal(recentCalls, 2);
+  db.close();
+});
+
+test('plain rate limit pauses both', async () => {
+  const db = openDb(':memory:');
+  let now = 10_000;
+  let liveCalls = 0;
+  let recentCalls = 0;
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      liveCalls++;
+      throw new RateLimited(12, false);
+    },
+    async recentlyPlayed() {
+      recentCalls++;
+      return [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  assert.equal(await poller.runOnce(), 12_000);
+  assert.equal(liveCalls, 1);
+  assert.equal(recentCalls, 0);
+
+  now += 12_000;
+  let live2 = 0;
+  let recent2 = 0;
+  const source2: TrackerSource = {
+    async currentlyPlaying() {
+      live2++;
+      return sample(now, 'x', 0, true);
+    },
+    async recentlyPlayed() {
+      recent2++;
+      throw new RateLimited(20, false);
+    },
+  };
+  const p2 = new Poller(db, source2, () => now);
+  assert.equal(await p2.runOnce(), 20_000);
+  assert.equal(p2.status().state, 'rate-limited');
+  assert.equal(p2.status().quota, false);
+  now += 5_000;
+  assert.equal(await p2.runOnce(), 15_000);
+  assert.equal(live2, 1);
+  assert.equal(recent2, 1);
+  db.close();
+});
+
+test('lastPollAt stays at the last answer', async () => {
+  const db = openDb(':memory:');
+  let now = 10_000;
+  let fail = false;
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      if (fail) throw new Error('network timeout');
+      return sample(now, 'x', 0, true);
+    },
+    async recentlyPlayed() {
+      return [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  await poller.runOnce();
+  assert.equal(poller.status().lastPollAt, 10_000);
+
+  fail = true;
+  for (let i = 0; i < 20; i++) {
+    now += 30_000;
+    await poller.runOnce();
+  }
+  assert.equal(poller.status().lastPollAt, 10_000);
   db.close();
 });

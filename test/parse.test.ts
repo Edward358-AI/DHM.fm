@@ -123,3 +123,29 @@ test('maps uri and ts', () => {
     reasonEnd: 'trackdone',
   });
 });
+
+test('one span per audio file', () => {
+  const zipped = zipSync({
+    'Streaming_History_Audio_2023.json': encode([
+      row({ ts: '2023-01-01T10:03:00Z', ms_played: 180_000 }),
+      row({ ts: '2023-01-01T10:06:00Z', ms_played: 120_000 }),
+    ]),
+    'Streaming_History_Audio_2025.json': encode([
+      row({ ts: '2025-06-01T12:02:00Z', ms_played: 120_000 }),
+    ]),
+    'Streaming_History_Video_2025.json': encode([
+      { ts: '2025-06-01T15:00:00Z', ms_played: 60_000 },
+    ]),
+  });
+  const parsed = parseExport([{ name: 'export.zip', bytes: zipped }]);
+  assert.deepEqual(parsed.spans, [
+    {
+      start: Date.parse('2023-01-01T10:00:00Z'),
+      end: Date.parse('2023-01-01T10:06:00Z'),
+    },
+    {
+      start: Date.parse('2025-06-01T12:00:00Z'),
+      end: Date.parse('2025-06-01T12:02:00Z'),
+    },
+  ]);
+});

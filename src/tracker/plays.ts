@@ -16,6 +16,7 @@ export type Sample = TrackSample | { at: number; trackId: null };
 
 export type Current = Omit<TrackSample, 'at' | 'isPlaying' | 'progressMs'> & {
   startedAt: number;
+  endedAt: number;
   lastAt: number;
   lastProgressMs: number;
   lastPlaying: boolean;
@@ -40,10 +41,11 @@ export function finish(c: Current): Play {
     artistIds: c.artistIds,
     trackMs: c.durationMs,
     startedAt: c.startedAt,
-    endedAt: c.lastAt,
+    endedAt: c.endedAt,
     msPlayed: c.msPlayed,
     source: 'live',
     estimated: false,
+    seenUntil: c.lastAt,
   };
 }
 
@@ -56,6 +58,7 @@ function startPlay(s: TrackSample, head: number): Current {
     artistIds: s.artistIds,
     durationMs: s.durationMs,
     startedAt: s.at - head,
+    endedAt: s.at,
     lastAt: s.at,
     lastProgressMs: s.progressMs,
     lastPlaying: s.isPlaying,
@@ -76,6 +79,7 @@ export function step(state: TrackerState, s: Sample): { state: TrackerState; fin
       : 0;
     const ended = finish({
       ...current,
+      endedAt: tail > 0 ? current.lastAt + tail : current.endedAt,
       lastAt: current.lastAt + tail,
       msPlayed: current.msPlayed + tail,
     });
@@ -83,7 +87,7 @@ export function step(state: TrackerState, s: Sample): { state: TrackerState; fin
   }
 
   if (current === null) {
-    const head = lastAt === null ? 0 : clamp(s.progressMs, 0, gap);
+    const head = lastAt === null || !s.isPlaying ? 0 : clamp(s.progressMs, 0, gap);
     return {
       state: { current: startPlay(s, head), lastAt: s.at },
       finished: [],
@@ -98,6 +102,8 @@ export function step(state: TrackerState, s: Sample): { state: TrackerState; fin
       current.lastPlaying && s.isPlaying && gap <= 20_000
         ? gap
         : clamp(s.progressMs - current.lastProgressMs, 0, gap);
+    const endedAt =
+      added > 0 ? (s.isPlaying ? s.at : current.lastAt + added) : current.endedAt;
     return {
       state: {
         current: {
@@ -107,6 +113,7 @@ export function step(state: TrackerState, s: Sample): { state: TrackerState; fin
           albumName: s.albumName,
           artistIds: s.artistIds,
           durationMs: s.durationMs,
+          endedAt,
           lastAt: s.at,
           lastProgressMs: s.progressMs,
           lastPlaying: s.isPlaying,
@@ -123,10 +130,11 @@ export function step(state: TrackerState, s: Sample): { state: TrackerState; fin
     : 0;
   const ended = finish({
     ...current,
+    endedAt: tail > 0 ? current.lastAt + tail : current.endedAt,
     lastAt: current.lastAt + tail,
     msPlayed: current.msPlayed + tail,
   });
-  const head = clamp(s.progressMs, 0, gap - tail);
+  const head = !s.isPlaying ? 0 : clamp(s.progressMs, 0, gap - tail);
   return {
     state: { current: startPlay(s, head), lastAt: s.at },
     finished: [ended],

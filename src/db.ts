@@ -12,6 +12,7 @@ export type Play = {
   msPlayed: number;
   source: 'live' | 'backstop' | 'import';
   estimated: boolean;
+  seenUntil: number | null;
 };
 
 const SCHEMA = `
@@ -35,7 +36,8 @@ CREATE TABLE IF NOT EXISTS plays (
   reason_start TEXT,
   reason_end TEXT,
   import_id INTEGER,
-  superseded_by INTEGER
+  superseded_by INTEGER,
+  seen_until INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS plays_import_key ON plays(track_id, ended_at) WHERE source = 'import';
 CREATE INDEX IF NOT EXISTS plays_ended ON plays(ended_at);
@@ -81,8 +83,8 @@ export function insertPlay(db: DatabaseSync, p: Play): void {
   db.prepare(
     `INSERT INTO plays (
       track_id, track_name, artist_name, album_name, artist_ids, track_ms,
-      started_at, ended_at, ms_played, source, estimated
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      started_at, ended_at, ms_played, source, estimated, seen_until
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     p.trackId,
     p.trackName,
@@ -95,6 +97,7 @@ export function insertPlay(db: DatabaseSync, p: Play): void {
     p.msPlayed,
     p.source,
     p.estimated ? 1 : 0,
+    p.seenUntil,
   );
 }
 

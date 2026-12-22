@@ -31,30 +31,37 @@ export function accuracyReport(db: DatabaseSync, importId: number): AccuracyRepo
     .get(importId) as { id: number; created_at: number } | undefined;
   if (!imp) throw new Error(`Import ${importId} not found`);
 
-  const byDay = new Map<string, DayRow>();
-  const superseded = db
-    .prepare('SELECT ended_at, ms_played FROM plays WHERE superseded_by = ?')
-    .all(importId) as Array<{ ended_at: number; ms_played: number }>;
+  const trackStartRow = db
+    .prepare("SELECT MIN(started_at) AS min_t FROM plays WHERE source = 'live'")
+    .get() as { min_t: number | null };
+  const trackingStart = trackStartRow.min_t;
+  if (trackingStart === null) {
+    return { importId, importedAt: imp.created_at, days: [], trackedMs: 0, exportMs: 0, diffPct: null };
+  }
 
-  for (const r of superseded) {
-    const { day, start } = localDayKey(r.ended_at);
+  const byDay = new Map<string, DayRow>();
+  const getDay = (ts: number): DayRow => {
+    const { day, start } = localDayKey(ts);
     let entry = byDay.get(day);
     if (!entry) {
       entry = { day, start, trackedMs: 0, exportMs: 0 };
       byDay.set(day, entry);
     }
-    entry.trackedMs += r.ms_played;
+    return entry;
+  };
+
+  const superseded = db
+    .prepare('SELECT ended_at, ms_played FROM plays WHERE superseded_by = ? AND ended_at > ?')
+    .all(importId, trackingStart) as Array<{ ended_at: number; ms_played: number }>;
+  for (const r of superseded) {
+    getDay(r.ended_at).trackedMs += r.ms_played;
   }
 
-  if (byDay.size > 0) {
-    const imported = db
-      .prepare("SELECT ended_at, ms_played FROM plays WHERE source = 'import' AND import_id = ?")
-      .all(importId) as Array<{ ended_at: number; ms_played: number }>;
-    for (const r of imported) {
-      const { day } = localDayKey(r.ended_at);
-      const entry = byDay.get(day);
-      if (entry) entry.exportMs += r.ms_played;
-    }
+  const imported = db
+    .prepare("SELECT ended_at, ms_played FROM plays WHERE source = 'import' AND import_id = ? AND ended_at > ?")
+    .all(importId, trackingStart) as Array<{ ended_at: number; ms_played: number }>;
+  for (const r of imported) {
+    getDay(r.ended_at).exportMs += r.ms_played;
   }
 
   const days = [...byDay.values()].sort((a, b) => a.start - b.start);

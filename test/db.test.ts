@@ -41,6 +41,7 @@ test('insertPlay stores artist ids as JSON and track length', () => {
     msPlayed: 180_000,
     source: 'live',
     estimated: false,
+    seenUntil: null,
   });
   insertPlay(db, {
     trackId: 't2',
@@ -54,6 +55,7 @@ test('insertPlay stores artist ids as JSON and track length', () => {
     msPlayed: 100_000,
     source: 'import',
     estimated: false,
+    seenUntil: null,
   });
   const rows = db.prepare('SELECT track_id, artist_ids, track_ms FROM plays ORDER BY id').all() as Array<{
     track_id: string;

@@ -44,19 +44,17 @@ export type PlayRow = {
   shuffle: boolean;
 };
 
-const DAY_MS = 86_400_000;
 const STREAM_MS = 30_000;
 
-function localMidnight(ts: number): number {
-  const d = new Date(ts);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
 export function rangeStart(range: Range, now: number): number {
-  if (range === 'today') return localMidnight(now);
-  if (range === '7d') return now - 7 * DAY_MS;
-  if (range === '30d') return now - 30 * DAY_MS;
-  if (range === '12m') return now - 365 * DAY_MS;
+  const d = new Date(now);
+  const y = d.getFullYear();
+  const m = d.getMonth();
+  const day = d.getDate();
+  if (range === 'today') return new Date(y, m, day).getTime();
+  if (range === '7d') return new Date(y, m, day - 6).getTime();
+  if (range === '30d') return new Date(y, m, day - 29).getTime();
+  if (range === '12m') return new Date(y, m - 11, 1).getTime();
   return 0;
 }
 
@@ -168,7 +166,6 @@ export function buckets(db: DatabaseSync, range: Range, now: number): Bucket[] {
     .all(start, now) as Array<{ ended_at: number; ms_played: number }>;
 
   for (const r of rows) {
-    // Assign plays in the rolling leading sliver before buckets[0].start to buckets[0] so bars sum to totals.
     let lo = 0;
     let hi = list.length - 1;
     while (lo < hi) {
@@ -176,7 +173,10 @@ export function buckets(db: DatabaseSync, range: Range, now: number): Bucket[] {
       if (list[mid].start <= r.ended_at) lo = mid;
       else hi = mid - 1;
     }
-    list[lo].ms += r.ms_played;
+    const b = list[lo];
+    if (r.ended_at >= b.start && r.ended_at <= b.end) {
+      b.ms += r.ms_played;
+    }
   }
   return list;
 }
