@@ -14,10 +14,10 @@ When they disagree: DESIGN.md wins on anything a person sees (pages, URLs, wordi
 ## How to work
 
 - Work on branch `phase1`. Don't commit to `main`, don't push, don't deploy. The maintainer reviews and merges.
-- One task at a time. For each step in the plan: write the failing test, run it and see it fail, write the code, run it and see it pass. Then `npm test` and `npm run typecheck` must both pass before the task's commit. Tick the step's checkbox in the plan file.
+- One task at a time. For each step in the plan: write the failing test, run it and see it fail, write the code, run it and see it pass. Then `npm test` and `npm run typecheck` must both pass before the task's commit. Tick the step's checkbox in the plan file. Exception: Task 0 (the prototype) has no tests and comes before `package.json` exists; check it by eye as its steps say.
 - The plan's header line about "superpowers" sub-skills is for Claude. Ignore it; this section is the workflow.
 - Never change a counting rule, a constant or a test's expected value to make a test pass. If a rule looks wrong, stop and ask.
-- Keep it small. No frameworks, no bundler. Dependencies are `fflate` (runtime), `typescript` and `@types/node` (dev). Ask before adding anything else. The one-off tools the plan names (`npm pack` for the fonts, `npx @resvg/resvg-js-cli` for the icon PNGs) are used once and never added to package.json.
+- Keep it small. No frameworks, no bundler. Dependencies are `fflate` (runtime), `typescript` and `@types/node` (dev). Ask before adding anything else. The one-off tools the plan names (`npm pack` for the fonts, `npx http-server` to preview the prototype, `npx @resvg/resvg-js-cli` for the icon PNGs) are used once and never added to package.json.
 - Browser code lives in `public/js` as plain ES modules. Keep pure helpers (no DOM) exported so `node:test` can test them.
 - For anything visual, run `npm run demo` (made-up data, no Spotify needed) and look at it at 320, 375, 768 and 1280 px wide, dark and light, against the matching DESIGN.md section.
 
