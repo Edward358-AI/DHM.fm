@@ -164,9 +164,9 @@ export function unitSwitch(current = 'dhm', extraCls = '') {
   return `<div class="unit-switch${extraCls ? ` ${extraCls}` : ''}" role="radiogroup" aria-label="Counter units" data-unit-switch>${buttons}</div>`;
 }
 
-export function unitSelect(current = 'dhm') {
+export function unitSelect(current = 'dhm', section = 'overview', cls = 'select') {
   const opts = UNIT_OPTIONS.map((u) => `<option value="${u.key}"${u.key === current ? ' selected' : ''}>${u.label}</option>`).join('');
-  return `<select class="select" aria-label="Counter units" data-unit-select>${opts}</select>`;
+  return `<select class="${escapeHtml(cls)}" aria-label="Counter units" data-unit-select="${escapeHtml(section)}">${opts}</select>`;
 }
 
 export function counter(ms, o) {
@@ -297,17 +297,18 @@ export function formatRangeDates(fromIso, toIso, prefs) {
   return sameYear ? `${fmtNoYr(a)} – ${fmtWithYr(b)}` : `${fmtWithYr(a)} – ${fmtWithYr(b)}`;
 }
 
-export function customRangeBar(fromIso, toIso, hidden = true) {
-  return `<div class="custom-range" data-custom-range${hidden ? ' hidden' : ''}>
+export function customRangeBar(fromIso, toIso, hidden = true, section = 'overview') {
+  const s = escapeHtml(section);
+  return `<div class="custom-range" data-custom-range="${s}"${hidden ? ' hidden' : ''}>
     <label class="custom-field">
       <span class="meta-text">From</span>
-      <input type="date" class="input input--date" value="${escapeHtml(fromIso)}" min="2021-03-03" max="2026-12-21" data-custom-from>
+      <input type="date" class="input input--date" value="${escapeHtml(fromIso)}" min="2021-03-03" max="2026-12-21" data-custom-from="${s}">
     </label>
     <label class="custom-field">
       <span class="meta-text">To</span>
-      <input type="date" class="input input--date" value="${escapeHtml(toIso)}" min="2021-03-03" max="2026-12-21" data-custom-to>
+      <input type="date" class="input input--date" value="${escapeHtml(toIso)}" min="2021-03-03" max="2026-12-21" data-custom-to="${s}">
     </label>
-    <div class="custom-range-err" data-custom-err hidden></div>
+    <div class="custom-range-err" data-custom-err="${s}" hidden></div>
   </div>`;
 }
 
@@ -322,12 +323,12 @@ export function rangeSwitch(current) {
   </div>`;
 }
 
-export function rangeSelect(current) {
+export function rangeSelect(current, section = 'overview', cls = 'select') {
   const opts = RANGE_META.map((r) => {
     const text = r.key === 'custom' ? 'Custom…' : r.caption;
     return `<option value="${r.key}"${r.key === current ? ' selected' : ''}>${text}</option>`;
   }).join('');
-  return `<select class="select" aria-label="Time range" data-range-select>${opts}</select>`;
+  return `<select class="${escapeHtml(cls)}" aria-label="Time range" data-range-select="${escapeHtml(section)}">${opts}</select>`;
 }
 
 export function topCategorySelect(current = 'tracks') {
@@ -488,37 +489,46 @@ export function recentPlays(rows, prefs, now) {
   if (!rows.length) {
     return `<p class="secondary-text">Nothing played in this range yet</p>`;
   }
-  let currentHeading = null;
-  let html = '';
+  const groups = [];
   for (const r of rows) {
     const heading = dayHeading(r.startedAt, prefs, now);
-    if (heading !== currentHeading) {
-      if (currentHeading !== null) html += `</div>`;
-      currentHeading = heading;
-      html += `<div class="day-group"><div class="day-heading">${escapeHtml(heading)}</div>`;
+    const last = groups[groups.length - 1];
+    if (!last || last.heading !== heading) {
+      groups.push({ heading, dayMs: r.msPlayed, rows: [r] });
+    } else {
+      last.dayMs += r.msPlayed;
+      last.rows.push(r);
     }
-    const isShort = r.msPlayed < 30_000;
-    const isEst = r.source === 'estimated';
-    const durText = (isEst ? '≈' : '') + formatClock(r.msPlayed);
-    let subText = '';
-    if (isEst) subText = 'estimated';
-    else if (isShort) subText = r.skipped ? 'short, skipped' : 'short';
-    else if (r.trackMs) subText = `of ${formatClock(r.trackMs)}`;
-
-    html += `<a href="${trackUrl(r.trackId)}" class="play-row${isShort ? ' play-row--short' : ''}">
-      <span class="play-clock tnum">${escapeHtml(formatTime(r.startedAt, prefs))}</span>
-      <span class="play-main">
-        <span class="play-title">${escapeHtml(r.trackName)}</span>
-        <span class="play-artist">${escapeHtml(r.artistName)}</span>
-      </span>
-      <span class="play-dur">
-        <span class="play-ms tnum">${escapeHtml(durText)}</span>
-        ${subText ? `<span class="play-sub">${escapeHtml(subText)}</span>` : ''}
-      </span>
-    </a>`;
   }
-  if (currentHeading !== null) html += `</div>`;
-  return html;
+
+  return groups.map((g) => {
+    const items = g.rows.map((r) => {
+      const isShort = r.msPlayed < 30_000;
+      const isEst = r.source === 'estimated';
+      const durText = (isEst ? '≈' : '') + formatClock(r.msPlayed);
+      let subText = '';
+      if (isEst) subText = 'estimated';
+      else if (isShort) subText = r.skipped ? 'short, skipped' : 'short';
+      else if (r.trackMs) subText = `of ${formatClock(r.trackMs)}`;
+
+      return `<a href="${trackUrl(r.trackId)}" class="play-row${isShort ? ' play-row--short' : ''}">
+        <span class="play-clock tnum">${escapeHtml(formatTime(r.startedAt, prefs))}</span>
+        <span class="play-main">
+          <span class="play-title">${escapeHtml(r.trackName)}</span>
+          <span class="play-artist">${escapeHtml(r.artistName)}</span>
+        </span>
+        <span class="play-dur">
+          <span class="play-ms tnum">${escapeHtml(durText)}</span>
+          ${subText ? `<span class="play-sub">${escapeHtml(subText)}</span>` : ''}
+        </span>
+      </a>`;
+    }).join('');
+    const dayTotal = formatDhm(g.dayMs, prefs.unit || 'dhm', prefs.locale);
+    return `<div class="day-group">
+      <div class="day-heading"><span>${escapeHtml(g.heading)}</span><span class="meta-text tnum">${escapeHtml(dayTotal)}</span></div>
+      ${items}
+    </div>`;
+  }).join('');
 }
 
 export function statsRow(items) {

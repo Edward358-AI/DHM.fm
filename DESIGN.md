@@ -316,10 +316,10 @@ Tabs `Tracks`, `Artists`, `Albums` (same segmented style as the range switch on 
 
 ### Recent plays
 
-Grouped under day headings: `Today`, `Yesterday`, then `Thursday, Dec 17`. Headings are sticky within the list on phone (13px, `--text-2`, on `--ink-1`).
+Grouped under day headings: `Today`, `Yesterday`, then `Thursday, Dec 17`, with each day's total listening time on the right (`1h 42m`, formatted in `Recent`'s selected unit). Headings are sticky within the list on phone (13px, `--text-2`, on `--ink-1`).
 
 ```
- Today
+ Today                                       1h 42m
  14:02  Lantern Hours                       3:42
         Mira Okafor                     of 4:31
  13:58  夜航                                  0:12
@@ -477,7 +477,7 @@ Plan: total listening time, now playing, recent plays, top tracks/artists/albums
 └─────────────────────────────┘
 ```
 
-Switching to `Top` or `Recent` shows that list immediately at the top without scrolling past the counter; the range/unit dropdown row stays on `Overview` and `Top` (where it filters and formats the numbers) and hides on `Recent`.
+Switching to `Top` or `Recent` shows that list immediately at the top without scrolling past the counter. `Overview` (default `30d`), `Top` (default `30d`), and `Recent` (default `All time`) each have independent `Time range` and `Units` dropdowns at the top of their tab.
 
 **Desktop**
 
@@ -486,14 +486,14 @@ Switching to `Top` or `Recent` shows that list immediately at the top without sc
 │ DHM.fm          Listening  Accuracy  Data                    ● Live │
 ├──────────────────────────────────────────────────────────────────────┤
 │ ┌ rail 400, sticky ──────────┐   ┌ content ───────────────────────┐ │
-│ │ [Today|7 days|30 days|..]  │   │ Top    [Tracks|Artists|Albums] │ │
+│ │ [Today|7 days|30 days|..]  │   │ Top  Last 30d▾ d h m▾  [Tracks|…]│ │
 │ │                            │   │  1 Lantern Hours        6h 12m │ │
 │ │ ┌──┬──┬──┐ ┌──┬──┐ ┌──┬──┐ │   │    Mira Okafor     104 streams │ │
 │ │ │0 │0 │6 │d│0 │4 │h│1 │3 │m│   │    ━━━━━━━━━━━━━━━━━━━━━━━━━━  │ │
 │ │ └──┴──┴──┘ └──┴──┘ └──┴──┘ │   │  2 …                           │ │
-│ │ Last 30 days               │   │                                │ │
-│ │ 2,431 streams, 64 short    │   │ Recent plays                   │ │
-│ │ ████████████████████▓▓░    │   │ Today                          │ │
+│ │ Last 30 days   d h m h m m │   │                                │ │
+│ │ 2,431 streams, 64 short    │   │ Recent plays  All time▾ d h m▾ │ │
+│ │ ████████████████████▓▓░    │   │ Today                   1h 42m │ │
 │ │ Import  Live  Estimated    │   │ 14:02 Lantern Hours       3:42 │ │
 │ │ ▂▃▅▂▇▆▃▁▂▅▃▁▂▆▇▅▃▂▁▃▅▆▄▃▂█ │   │       Mira Okafor      of 4:31 │ │
 │ │                            │   │ 13:58 …                        │ │
@@ -505,7 +505,7 @@ Switching to `Top` or `Recent` shows that list immediately at the top without sc
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-The rail stays put (`position: sticky; top: 64px`) while the content scrolls, so the total and the live state are always in view.
+The rail stays put (`position: sticky; top: 64px`) while the content scrolls, so the total and the live state are always in view. `Overview`, `Top`, and `Recent plays` keep independent `Time range` and `Units` controls: `Overview` keeps the hero segmented switch and inline unit toggle on the rail, while `Top` and `Recent plays` place quiet borderless inline dropdowns beside their section headings (opening an inline `From` / `To` row under that section only when `Custom…` is picked).
 
 **Empty Home** (connected, nothing imported, nothing played yet): counter at all zeros, then:
 `Counting since 14:02 today. Import your Spotify history to fill in the years before.` with `Import history` (secondary button, goes to Data → Import). Lists show one line each: `Nothing played in this range yet`.

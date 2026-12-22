@@ -8,6 +8,7 @@ import {
   ACCURACY_DATA,
   DATA_PAGE_SAMPLE,
   getCustomRangeData,
+  getRecentPlaysForRange,
   getTopLists,
   getNowPlayingState,
   getTrackData,
@@ -345,9 +346,25 @@ function buildHomeBanner(homeState, prefs) {
   return '';
 }
 
+function loadSectionState(sec, defaultRange, fallbackUnit, useUrl = false) {
+  const qRange = useUrl ? params.get('range') : null;
+  const savedRange = localStorage.getItem(`dhm_${sec}_range`) || (useUrl ? localStorage.getItem('dhm_range') : null);
+  const rawRange = qRange && VALID_RANGES.has(qRange)
+    ? qRange
+    : (savedRange && VALID_RANGES.has(savedRange) ? savedRange : defaultRange);
+  const savedUnit = localStorage.getItem(`dhm_${sec}_unit`);
+  const unit = savedUnit && VALID_UNITS.has(savedUnit) ? savedUnit : fallbackUnit;
+  let from = (useUrl ? params.get('from') : null) || localStorage.getItem(`dhm_${sec}_from`) || (useUrl ? localStorage.getItem('dhm_custom_from') : null) || DEFAULT_CUSTOM.from;
+  let to = (useUrl ? params.get('to') : null) || localStorage.getItem(`dhm_${sec}_to`) || (useUrl ? localStorage.getItem('dhm_custom_to') : null) || DEFAULT_CUSTOM.to;
+  if (!getCustomRangeData(from, to)) {
+    from = DEFAULT_CUSTOM.from;
+    to = DEFAULT_CUSTOM.to;
+  }
+  return { range: rawRange, unit, from, to };
+}
+
 function renderHome() {
   const prefs = getPrefs();
-  let currentRange = getRange();
   const homeState = getHomeState();
   const isEmpty = homeState === 'empty';
   const npData = getNowPlayingState(homeState === 'offline' ? 'idle' : homeState);
@@ -356,17 +373,19 @@ function renderHome() {
   const savedDash = sessionStorage.getItem('dhm_dash_tab');
   let dashTab = savedDash === 'top' || savedDash === 'recent' ? savedDash : 'overview';
 
-  let customFrom = params.get('from') || localStorage.getItem('dhm_custom_from') || DEFAULT_CUSTOM.from;
-  let customTo = params.get('to') || localStorage.getItem('dhm_custom_to') || DEFAULT_CUSTOM.to;
-  if (!getCustomRangeData(customFrom, customTo)) {
-    customFrom = DEFAULT_CUSTOM.from;
-    customTo = DEFAULT_CUSTOM.to;
-  }
+  const ov = loadSectionState('overview', '30d', prefs.unit, true);
+  const topState = loadSectionState('top', '30d', prefs.unit, false);
+  const recState = loadSectionState('recent', 'all', prefs.unit, false);
+  const sections = { overview: ov, top: topState, recent: recState };
 
-  const captionFor = (r) => (r === 'custom' ? formatRangeDates(customFrom, customTo, prefs) : rangeCaption(r));
+  const ovPrefs = { ...prefs, unit: ov.unit };
+  const topPrefs = { ...prefs, unit: topState.unit };
+  const recPrefs = { ...prefs, unit: recState.unit };
 
-  const getRangeBundle = (r) => {
-    const raw = r === 'custom' ? getCustomRangeData(customFrom, customTo) : RANGES_DATA[r];
+  const captionFor = (st) => (st.range === 'custom' ? formatRangeDates(st.from, st.to, prefs) : rangeCaption(st.range));
+
+  const getRangeBundle = (st) => {
+    const raw = st.range === 'custom' ? getCustomRangeData(st.from, st.to) : RANGES_DATA[st.range];
     if (isEmpty) {
       return {
         ms: 0,
@@ -380,14 +399,17 @@ function renderHome() {
     return raw;
   };
 
-  const renderInner = (r) => {
-    const bundle = getRangeBundle(r);
-    const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(r, bundle.ms);
+  const getRecentRows = () => (isEmpty ? [] : getRecentPlaysForRange(recState.range, recState.from, recState.to));
+
+  const renderInner = () => {
+    const ovBundle = getRangeBundle(ov);
+    const topBundle = getRangeBundle(topState);
+    const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(topState.range, topBundle.ms);
     const meta = isEmpty
       ? ''
-      : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
-    const cap = captionFor(r);
-    const srText = formatSrDuration(bundle.ms, prefs.unit, cap.toLowerCase());
+      : `${formatCount(ovBundle.streams, prefs)} streams, ${formatCount(ovBundle.shortPlays, prefs)} short plays`;
+    const cap = captionFor(ov);
+    const srText = formatSrDuration(ovBundle.ms, ov.unit, cap.toLowerCase());
 
     const emptyNotice = isEmpty
       ? `<div class="card" style="display:flex;flex-direction:column;gap:12px;">
@@ -404,42 +426,65 @@ function renderHome() {
       <button type="button" class="seg-btn" role="radio" aria-checked="${activeTab === 'albums'}" data-top-tab="albums" tabindex="${activeTab === 'albums' ? '0' : '-1'}">Albums</button>
     </div>`;
 
-    const recentSlice = isEmpty ? [] : RECENT_PLAYS.slice(0, recentShown);
-    const showMoreRecent = !isEmpty && recentShown < RECENT_PLAYS.length
-      ? `<button type="button" class="btn-quiet" data-more-recent>Show more</button>`
-      : '';
+    const allRecent = getRecentRows();
+    const recentSlice = allRecent.slice(0, recentShown);
+    const showMoreRecent = `<button type="button" class="btn-quiet" data-more-recent${recentShown >= allRecent.length ? ' hidden' : ''}>Show more</button>`;
 
     return `<div class="split" data-dash="${dashTab}">
       ${dashTabs(dashTab)}
       <div class="rail">
-        <div class="sticky-range desktop-only">${rangeSwitch(r)}</div>
-        <div class="mobile-controls mobile-only">
-          ${rangeSelect(r)}
-          ${unitSelect(prefs.unit)}
-        </div>
-        ${customRangeBar(customFrom, customTo, r !== 'custom')}
+        <div class="sticky-range desktop-only">${rangeSwitch(ov.range)}</div>
         <div class="dash-overview" data-dash-panel="overview">
-          <div data-counter-wrap>${counter(bundle.ms, { id: 'home-counter', size: 'full', unit: prefs.unit, hideMobileUnitSwitch: true, caption: cap, meta, srText, live: homeState === 'playing' })}</div>
+          <div class="mobile-controls mobile-only">
+            ${rangeSelect(ov.range, 'overview')}
+            ${unitSelect(ov.unit, 'overview')}
+          </div>
+          ${customRangeBar(ov.from, ov.to, ov.range !== 'custom', 'overview')}
+          <div data-counter-wrap>${counter(ovBundle.ms, { id: 'home-counter', size: 'full', unit: ov.unit, hideMobileUnitSwitch: true, caption: cap, meta, srText, live: homeState === 'playing' })}</div>
           ${emptyNotice}
-          <div data-source-wrap>${sourceStrip(bundle.bySource, prefs)}</div>
-          <div data-bars-wrap>${dayBars(bundle.buckets, r, prefs, NOW, bundle.bucketMode)}</div>
+          <div data-source-wrap>${sourceStrip(ovBundle.bySource, ovPrefs)}</div>
+          <div data-bars-wrap>${dayBars(ovBundle.buckets, ov.range, ovPrefs, NOW, ovBundle.bucketMode)}</div>
           ${npHtml}
         </div>
       </div>
       <div class="content">
         <section class="section" data-dash-panel="top" aria-labelledby="top-heading">
+          <div class="mobile-controls mobile-only">
+            ${rangeSelect(topState.range, 'top')}
+            ${unitSelect(topState.unit, 'top')}
+          </div>
           <div class="section-head">
-            <h2 id="top-heading" class="section-title">Top</h2>
+            <div class="section-head-main">
+              <h2 id="top-heading" class="section-title">Top</h2>
+              <div class="section-inline-controls desktop-only-inline">
+                ${rangeSelect(topState.range, 'top', 'select select--quiet')}
+                ${unitSelect(topState.unit, 'top', 'select select--quiet')}
+              </div>
+            </div>
             <div class="mobile-only">${topCategorySelect(activeTab)}</div>
             ${topTabsHtml}
           </div>
-          <div data-top-panel="tracks"${activeTab !== 'tracks' ? ' hidden' : ''}>${rankedList(lists.tracks, 'tracks', prefs)}</div>
-          <div data-top-panel="artists"${activeTab !== 'artists' ? ' hidden' : ''}>${rankedList(lists.artists, 'artists', prefs)}</div>
-          <div data-top-panel="albums"${activeTab !== 'albums' ? ' hidden' : ''}>${rankedList(lists.albums, 'albums', prefs)}</div>
+          ${customRangeBar(topState.from, topState.to, topState.range !== 'custom', 'top')}
+          <div data-top-panel="tracks"${activeTab !== 'tracks' ? ' hidden' : ''}>${rankedList(lists.tracks, 'tracks', topPrefs)}</div>
+          <div data-top-panel="artists"${activeTab !== 'artists' ? ' hidden' : ''}>${rankedList(lists.artists, 'artists', topPrefs)}</div>
+          <div data-top-panel="albums"${activeTab !== 'albums' ? ' hidden' : ''}>${rankedList(lists.albums, 'albums', topPrefs)}</div>
         </section>
         <section class="section" data-dash-panel="recent" aria-labelledby="recent-heading">
-          <h2 id="recent-heading" class="section-title">Recent plays</h2>
-          <div data-recent-list>${recentPlays(recentSlice, prefs, NOW)}</div>
+          <div class="mobile-controls mobile-only">
+            ${rangeSelect(recState.range, 'recent')}
+            ${unitSelect(recState.unit, 'recent')}
+          </div>
+          <div class="section-head">
+            <div class="section-head-main">
+              <h2 id="recent-heading" class="section-title">Recent plays</h2>
+              <div class="section-inline-controls desktop-only-inline">
+                ${rangeSelect(recState.range, 'recent', 'select select--quiet')}
+                ${unitSelect(recState.unit, 'recent', 'select select--quiet')}
+              </div>
+            </div>
+          </div>
+          ${customRangeBar(recState.from, recState.to, recState.range !== 'custom', 'recent')}
+          <div data-recent-list>${recentPlays(recentSlice, recPrefs, NOW)}</div>
           ${showMoreRecent}
         </section>
       </div>
@@ -461,23 +506,105 @@ function renderHome() {
     status: buildHomeStatus(homeState),
     now: NOW,
     banner: buildHomeBanner(homeState, prefs),
-    body: renderInner(currentRange),
+    body: renderInner(),
   });
 
   const counterEl = () => document.getElementById('home-counter');
-  let baseMs = getRangeBundle(currentRange).ms;
+  let baseMs = getRangeBundle(ov).ms;
   if (!sessionStorage.getItem('dhm_rolled') && !isEmpty) {
     sessionStorage.setItem('dhm_rolled', '1');
-    rollTo(counterEl(), baseMs, { fromZero: true, unit: prefs.unit });
+    rollTo(counterEl(), baseMs, { fromZero: true, unit: ov.unit });
   }
 
   const wireHomeInteractive = () => {
-    const refreshRangeLists = (range, customMs) => {
-      const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(range, customMs);
+    const syncCustomVisibility = (sec) => {
+      const st = sections[sec];
+      const box = document.querySelector(`[data-custom-range="${sec}"]`);
+      const err = document.querySelector(`[data-custom-err="${sec}"]`);
+      if (box) box.hidden = st.range !== 'custom';
+      if (err) err.hidden = true;
+    };
+
+    const syncSelects = (sec) => {
+      const st = sections[sec];
+      document.querySelectorAll(`[data-range-select="${sec}"]`).forEach((el) => { el.value = st.range; });
+      document.querySelectorAll(`[data-unit-select="${sec}"]`).forEach((el) => { el.value = st.unit; });
+    };
+
+    const persistSection = (sec) => {
+      const st = sections[sec];
+      localStorage.setItem(`dhm_${sec}_range`, st.range);
+      localStorage.setItem(`dhm_${sec}_unit`, st.unit);
+      if (st.range === 'custom') {
+        localStorage.setItem(`dhm_${sec}_from`, st.from);
+        localStorage.setItem(`dhm_${sec}_to`, st.to);
+      }
+      if (sec === 'overview') {
+        localStorage.setItem('dhm_range', st.range);
+        const url = new URL(location.href);
+        url.searchParams.set('range', st.range);
+        if (st.range === 'custom') {
+          localStorage.setItem('dhm_custom_from', st.from);
+          localStorage.setItem('dhm_custom_to', st.to);
+          url.searchParams.set('from', st.from);
+          url.searchParams.set('to', st.to);
+        } else {
+          url.searchParams.delete('from');
+          url.searchParams.delete('to');
+        }
+        history.replaceState(null, '', url);
+      }
+    };
+
+    const applyOverview = (animateBars = true) => {
+      persistSection('overview');
+      syncCustomVisibility('overview');
+      syncSelects('overview');
+      const seg = document.querySelector('[data-seg="range"]');
+      if (seg) {
+        for (const b of seg.querySelectorAll('[role="radio"]')) {
+          const hit = b.dataset.range === ov.range;
+          b.setAttribute('aria-checked', String(hit));
+          b.tabIndex = hit ? 0 : -1;
+        }
+        positionThumb(seg);
+      }
+      const bundle = getRangeBundle(ov);
+      baseMs = bundle.ms;
+      const cap = captionFor(ov);
+      const cEl = counterEl();
+      cEl.querySelector('.counter-caption').textContent = cap;
+      const metaEl = cEl.querySelector('.counter-meta');
+      if (metaEl) {
+        metaEl.textContent = isEmpty ? '' : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
+      }
+      rollTo(cEl, bundle.ms, {
+        unit: ov.unit,
+        durationMs: 720,
+        srText: formatSrDuration(bundle.ms, ov.unit, cap.toLowerCase()),
+      });
+      document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource, ovPrefs);
+      const barsWrap = document.querySelector('[data-bars-wrap]');
+      barsWrap.innerHTML = dayBars(bundle.buckets, ov.range, ovPrefs, NOW, bundle.bucketMode);
+      if (animateBars) {
+        for (const fill of barsWrap.querySelectorAll('.bar-fill')) fill.style.transform = 'scaleY(0)';
+        requestAnimationFrame(() => {
+          for (const fill of barsWrap.querySelectorAll('.bar-fill')) fill.style.transform = 'scaleY(1)';
+        });
+      }
+      wireBars();
+    };
+
+    const applyTop = () => {
+      persistSection('top');
+      syncCustomVisibility('top');
+      syncSelects('top');
+      const bundle = getRangeBundle(topState);
+      const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(topState.range, bundle.ms);
       for (const kind of ['tracks', 'artists', 'albums']) {
         const panel = document.querySelector(`[data-top-panel="${kind}"]`);
         const wasExpanded = panel.querySelector('[data-toggle-50]')?.dataset.expanded === 'true';
-        panel.innerHTML = rankedList(lists[kind], kind, prefs);
+        panel.innerHTML = rankedList(lists[kind], kind, topPrefs);
         if (wasExpanded) {
           const btn = panel.querySelector('[data-toggle-50]');
           if (btn) {
@@ -490,120 +617,92 @@ function renderHome() {
       wireShow50();
     };
 
-    const applyHomeRange = (nextRange, animateBars = true) => {
-      currentRange = nextRange;
-      localStorage.setItem('dhm_range', nextRange);
-      const url = new URL(location.href);
-      url.searchParams.set('range', nextRange);
-      const customBox = document.querySelector('[data-custom-range]');
-      const customErr = document.querySelector('[data-custom-err]');
-      if (nextRange === 'custom') {
-        if (customBox) customBox.hidden = false;
-        if (customErr) customErr.hidden = true;
-        localStorage.setItem('dhm_custom_from', customFrom);
-        localStorage.setItem('dhm_custom_to', customTo);
-        url.searchParams.set('from', customFrom);
-        url.searchParams.set('to', customTo);
-      } else {
-        if (customBox) customBox.hidden = true;
-        if (customErr) customErr.hidden = true;
-        url.searchParams.delete('from');
-        url.searchParams.delete('to');
-      }
-      history.replaceState(null, '', url);
-
-      const bundle = getRangeBundle(nextRange);
-      baseMs = bundle.ms;
-      const cap = captionFor(nextRange);
-      const cEl = counterEl();
-      cEl.querySelector('.counter-caption').textContent = cap;
-      const metaEl = cEl.querySelector('.counter-meta');
-      if (metaEl) {
-        metaEl.textContent = isEmpty ? '' : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
-      }
-      rollTo(cEl, bundle.ms, {
-        unit: prefs.unit,
-        durationMs: 720,
-        srText: formatSrDuration(bundle.ms, prefs.unit, cap.toLowerCase()),
-      });
-
-      document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource, prefs);
-      const barsWrap = document.querySelector('[data-bars-wrap]');
-      barsWrap.innerHTML = dayBars(bundle.buckets, nextRange, prefs, NOW, bundle.bucketMode);
-      if (animateBars) {
-        for (const fill of barsWrap.querySelectorAll('.bar-fill')) {
-          fill.style.transform = 'scaleY(0)';
-        }
-        requestAnimationFrame(() => {
-          for (const fill of barsWrap.querySelectorAll('.bar-fill')) {
-            fill.style.transform = 'scaleY(1)';
-          }
-        });
-      }
-      wireBars();
-      refreshRangeLists(nextRange, bundle.ms);
-    };
-
-    const syncRangeUi = (range) => {
-      const seg = document.querySelector('[data-seg="range"]');
-      if (seg) {
-        for (const b of seg.querySelectorAll('[role="radio"]')) {
-          const hit = b.dataset.range === range;
-          b.setAttribute('aria-checked', String(hit));
-          b.tabIndex = hit ? 0 : -1;
-        }
-        positionThumb(seg);
-      }
-      const sel = document.querySelector('[data-range-select]');
-      if (sel) sel.value = range;
+    const applyRecent = () => {
+      persistSection('recent');
+      syncCustomVisibility('recent');
+      syncSelects('recent');
+      recentShown = 20;
+      const all = getRecentRows();
+      document.querySelector('[data-recent-list]').innerHTML = recentPlays(all.slice(0, recentShown), recPrefs, NOW);
+      const moreBtn = document.querySelector('[data-more-recent]');
+      if (moreBtn) moreBtn.hidden = recentShown >= all.length;
     };
 
     wireSegmented(document.querySelector('[data-seg="range"]'), (btn) => {
       const nextRange = btn.dataset.range;
-      if (!nextRange || nextRange === currentRange) return;
-      applyHomeRange(nextRange, true);
-      syncRangeUi(nextRange);
-    });
-    document.querySelector('[data-range-select]')?.addEventListener('change', (e) => {
-      const nextRange = e.target.value;
-      if (!nextRange || nextRange === currentRange) return;
-      applyHomeRange(nextRange, true);
-      syncRangeUi(nextRange);
+      if (!nextRange || nextRange === ov.range) return;
+      ov.range = nextRange;
+      applyOverview(true);
     });
 
-    const fromInput = document.querySelector('[data-custom-from]');
-    const toInput = document.querySelector('[data-custom-to]');
-    const onDateChange = () => {
-      const f = fromInput?.value;
-      const t = toInput?.value;
-      if (!f || !t) return;
-      const errEl = document.querySelector('[data-custom-err]');
-      if (!getCustomRangeData(f, t)) {
-        if (errEl) {
-          errEl.textContent = 'Start date must be on or before end date';
-          errEl.hidden = false;
+    for (const [sec, applyFn] of [['overview', () => applyOverview(true)], ['top', applyTop], ['recent', applyRecent]]) {
+      const st = sections[sec];
+      document.querySelectorAll(`[data-range-select="${sec}"]`).forEach((sel) => {
+        sel.addEventListener('change', (e) => {
+          const nextRange = e.target.value;
+          if (!nextRange || nextRange === st.range) return;
+          st.range = nextRange;
+          applyFn();
+        });
+      });
+
+      const fromInput = document.querySelector(`[data-custom-from="${sec}"]`);
+      const toInput = document.querySelector(`[data-custom-to="${sec}"]`);
+      const onDateChange = () => {
+        const f = fromInput?.value;
+        const t = toInput?.value;
+        if (!f || !t) return;
+        const errEl = document.querySelector(`[data-custom-err="${sec}"]`);
+        if (!getCustomRangeData(f, t)) {
+          if (errEl) {
+            errEl.textContent = 'Start date must be on or before end date';
+            errEl.hidden = false;
+          }
+          return;
         }
-        return;
-      }
-      customFrom = f;
-      customTo = t;
-      applyHomeRange('custom', true);
-    };
-    fromInput?.addEventListener('change', onDateChange);
-    toInput?.addEventListener('change', onDateChange);
+        st.from = f;
+        st.to = t;
+        st.range = 'custom';
+        applyFn();
+      };
+      fromInput?.addEventListener('change', onDateChange);
+      toInput?.addEventListener('change', onDateChange);
+    }
 
-    wireUnitSwitch(prefs, (unit) => {
-      const bundle = getRangeBundle(currentRange);
-      const cap = captionFor(currentRange);
+    wireUnitSwitch(ovPrefs, (unit) => {
+      ov.unit = unit;
+      persistSection('overview');
+      syncSelects('overview');
+      const bundle = getRangeBundle(ov);
+      const cap = captionFor(ov);
       rollTo(counterEl(), baseMs, {
         unit,
         durationMs: 480,
         srText: formatSrDuration(baseMs, unit, cap.toLowerCase()),
       });
-      document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource, prefs);
-      document.querySelector('[data-bars-wrap]').innerHTML = dayBars(bundle.buckets, currentRange, prefs, NOW, bundle.bucketMode);
+      document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource, ovPrefs);
+      document.querySelector('[data-bars-wrap]').innerHTML = dayBars(bundle.buckets, ov.range, ovPrefs, NOW, bundle.bucketMode);
       wireBars();
-      refreshRangeLists(currentRange, bundle.ms);
+    });
+
+    document.querySelectorAll('[data-unit-select="top"]').forEach((sel) => {
+      sel.addEventListener('change', (e) => {
+        const u = e.target.value;
+        if (!VALID_UNITS.has(u) || u === topState.unit) return;
+        topState.unit = u;
+        topPrefs.unit = u;
+        applyTop();
+      });
+    });
+
+    document.querySelectorAll('[data-unit-select="recent"]').forEach((sel) => {
+      sel.addEventListener('change', (e) => {
+        const u = e.target.value;
+        if (!VALID_UNITS.has(u) || u === recState.unit) return;
+        recState.unit = u;
+        recPrefs.unit = u;
+        applyRecent();
+      });
     });
 
     const applyTopTab = (kind) => {
@@ -652,11 +751,11 @@ function renderHome() {
         '[data-bar-idx]',
         (item) => {
           const ms = Number(item.dataset.ms || 0);
-          readout.textContent = `${item.dataset.label}   ${formatDhm(ms, prefs.unit, prefs.locale)}`;
-          rollTo(counterEl(), ms, { instant: true, unit: prefs.unit });
+          readout.textContent = `${item.dataset.label}   ${formatDhm(ms, ovPrefs.unit, ovPrefs.locale)}`;
+          rollTo(counterEl(), ms, { instant: true, unit: ovPrefs.unit });
         },
         () => {
-          rollTo(counterEl(), baseMs, { durationMs: 480, unit: prefs.unit });
+          rollTo(counterEl(), baseMs, { durationMs: 480, unit: ovPrefs.unit });
         },
       );
     };
@@ -665,9 +764,10 @@ function renderHome() {
     const moreBtn = document.querySelector('[data-more-recent]');
     if (moreBtn) {
       moreBtn.addEventListener('click', () => {
-        recentShown = Math.min(RECENT_PLAYS.length, recentShown + 50);
-        document.querySelector('[data-recent-list]').innerHTML = recentPlays(RECENT_PLAYS.slice(0, recentShown), prefs, NOW);
-        if (recentShown >= RECENT_PLAYS.length) moreBtn.hidden = true;
+        const all = getRecentRows();
+        recentShown = Math.min(all.length, recentShown + 50);
+        document.querySelector('[data-recent-list]').innerHTML = recentPlays(all.slice(0, recentShown), recPrefs, NOW);
+        if (recentShown >= all.length) moreBtn.hidden = true;
       });
     }
 
@@ -769,7 +869,7 @@ function renderHome() {
     location.href = url.toString();
   });
   document.querySelector('[data-proto-roll]')?.addEventListener('click', () => {
-    rollTo(counterEl(), baseMs, { fromZero: true, unit: prefs.unit });
+    rollTo(counterEl(), baseMs, { fromZero: true, unit: ov.unit });
   });
 }
 
@@ -1400,9 +1500,16 @@ function renderData() {
     });
   });
 
+  const saveGlobalUnit = (u) => {
+    localStorage.setItem('dhm_unit', u);
+    localStorage.setItem('dhm_overview_unit', u);
+    localStorage.setItem('dhm_top_unit', u);
+    localStorage.setItem('dhm_recent_unit', u);
+  };
+
   document.querySelectorAll('[data-set-unit]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      localStorage.setItem('dhm_unit', btn.dataset.setUnit);
+      saveGlobalUnit(btn.dataset.setUnit);
       location.reload();
     });
   });
@@ -1417,7 +1524,7 @@ function renderData() {
     location.reload();
   });
   document.querySelector('[data-select-unit]')?.addEventListener('change', (e) => {
-    localStorage.setItem('dhm_unit', e.target.value);
+    saveGlobalUnit(e.target.value);
     location.reload();
   });
 
