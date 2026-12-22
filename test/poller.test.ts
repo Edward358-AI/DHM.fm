@@ -140,6 +140,51 @@ test('backstop adds unmatched plays once', () => {
   db.close();
 });
 
+test('backstop adds every play of a song on repeat', () => {
+  const db = openDb(':memory:');
+  // Spotify lists the newest first; a 9 s crossfade puts repeats of a 220 s song 211 s apart.
+  const items = [3, 2, 1, 0].map((i) => recent('x', 1_000_000 + i * 211_000, 220_000));
+  assert.equal(backstop(db, items, null), 4);
+  assert.equal(backstop(db, items, null), 0);
+  db.close();
+});
+
+test('backstop adds a repeat that was restarted partway', () => {
+  const db = openDb(':memory:');
+  const items = [recent('x', 1_060_000, 220_000), recent('x', 1_000_000, 220_000)];
+  assert.equal(backstop(db, items, null), 2);
+  assert.equal(backstop(db, items, null), 0);
+  db.close();
+});
+
+test('backstop adds a missed repeat right before a tracked one', async () => {
+  const db = openDb(':memory:');
+  let now = 1_000_000;
+  let cur: Sample = sample(now, 'x', 0);
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      return cur;
+    },
+    async recentlyPlayed() {
+      return [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  await poller.runOnce();
+  now += 195_000;
+  cur = sample(now, 'x', 195_000);
+  await poller.runOnce();
+  now += 5_000;
+  cur = sample(now, 'y', 0);
+  await poller.runOnce();
+
+  const items = [recent('x', 1_200_000), recent('x', 1_009_000)];
+  assert.equal(backstop(db, items, null), 1);
+  const added = db.prepare("SELECT ended_at FROM plays WHERE source = 'backstop'").all();
+  assert.deepEqual(added.map((r) => r.ended_at), [1_009_000]);
+  db.close();
+});
+
 test('backstop ignores the in-progress play', async () => {
   const db = openDb(':memory:');
   let now = 100_000;

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { insertPlay, type Play } from '../db.ts';
 import { NotConnected, RateLimited, type RecentItem, type SpotifyClient } from '../spotify.ts';
-import { finish, step, type Current, type TrackerState } from './plays.ts';
+import { CROSSFADE_MS, finish, step, type Current, type TrackerState } from './plays.ts';
 
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 30_000;
@@ -24,10 +24,13 @@ export function backstop(
   items: RecentItem[],
   current: Current | null,
 ): number {
+  // played_at is when a play ended. On repeat, the previous play ends as this one starts, so a match must be nearer the end.
   const matchStmt = db.prepare(
     `SELECT 1 FROM plays
-     WHERE superseded_by IS NULL AND track_id = ?
-       AND ? BETWEEN started_at - ? AND COALESCE(seen_until, ended_at) + ?
+     WHERE superseded_by IS NULL AND track_id = $id AND CASE source
+       WHEN 'backstop' THEN ABS(ended_at - $playedAt) <= $fade
+       ELSE $playedAt BETWEEN MIN(started_at + $fade, ended_at - $fade) AND COALESCE(seen_until, ended_at) + $window
+     END
      LIMIT 1`,
   );
   let added = 0;
@@ -35,7 +38,7 @@ export function backstop(
     if (current && current.trackId === item.trackId && item.playedAt >= current.startedAt - BACKSTOP_WINDOW_MS) {
       continue;
     }
-    if (matchStmt.get(item.trackId, item.playedAt, BACKSTOP_WINDOW_MS, BACKSTOP_WINDOW_MS)) {
+    if (matchStmt.get({ id: item.trackId, playedAt: item.playedAt, fade: CROSSFADE_MS, window: BACKSTOP_WINDOW_MS })) {
       continue;
     }
     insertPlay(db, {

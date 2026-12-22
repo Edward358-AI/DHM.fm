@@ -29,7 +29,7 @@ export type TrackerState = {
 };
 
 // Longest crossfade Spotify offers is 12 s, plus 1 s of polling slack.
-const CROSSFADE_MS = 13_000;
+export const CROSSFADE_MS = 13_000;
 
 function clamp(x: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, x));
