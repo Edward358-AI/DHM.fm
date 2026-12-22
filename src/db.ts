@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS plays (
   superseded_by INTEGER,
   seen_until INTEGER
 );
-CREATE UNIQUE INDEX IF NOT EXISTS plays_import_key ON plays(track_id, ended_at) WHERE source = 'import';
+CREATE UNIQUE INDEX IF NOT EXISTS plays_import_key ON plays(track_id, ended_at, ms_played) WHERE source = 'import';
 CREATE INDEX IF NOT EXISTS plays_ended ON plays(ended_at);
 CREATE INDEX IF NOT EXISTS plays_started ON plays(started_at);
 CREATE INDEX IF NOT EXISTS plays_track ON plays(track_id);

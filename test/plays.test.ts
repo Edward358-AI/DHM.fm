@@ -64,10 +64,25 @@ test('seek back stays one play', () => {
 test('repeat-one restart splits plays', () => {
   const { state, finished } = run([t(0, 'x', 195_000, true), t(5_000, 'x', 2_000, true)]);
   assert.equal(finished.length, 1);
-  assert.equal(finished[0].msPlayed, 3_000);
-  assert.equal(finished[0].endedAt, 3_000);
+  // 5 s were left and it restarted by itself, so it played to its end.
+  assert.equal(finished[0].msPlayed, 5_000);
+  assert.equal(finished[0].endedAt, 5_000);
   assert.equal(state.current?.msPlayed, 2_000);
   assert.equal(state.current?.startedAt, 3_000);
+});
+
+test('a crossfaded song counts to its natural end', () => {
+  const { state, finished } = run([t(0, 'x', 190_000, true), t(5_000, 'y', 4_000, true)]);
+  assert.equal(finished[0].msPlayed, 10_000);
+  assert.equal(finished[0].endedAt, 10_000);
+  assert.equal(state.current?.msPlayed, 4_000);
+  assert.equal(state.current?.startedAt, 1_000);
+});
+
+test('a song skipped before its last 13 s counts only what played', () => {
+  const { finished } = run([t(0, 'x', 180_000, true), t(5_000, 'y', 4_000, true)]);
+  assert.equal(finished[0].msPlayed, 1_000);
+  assert.equal(finished[0].endedAt, 1_000);
 });
 
 test('track change splits the gap', () => {

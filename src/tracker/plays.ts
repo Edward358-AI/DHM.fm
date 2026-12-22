@@ -28,6 +28,9 @@ export type TrackerState = {
   lastAt: number | null;
 };
 
+// Longest crossfade Spotify offers is 12 s, plus 1 s of polling slack.
+const CROSSFADE_MS = 13_000;
+
 function clamp(x: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, x));
 }
@@ -125,16 +128,20 @@ export function step(state: TrackerState, s: Sample): { state: TrackerState; fin
     };
   }
 
-  const tail = current.lastPlaying
-    ? clamp(Math.min(current.durationMs - current.lastProgressMs, gap - s.progressMs), 0, gap)
-    : 0;
+  const remaining = current.durationMs - current.lastProgressMs;
+  const beforeSwitch = current.lastPlaying ? clamp(Math.min(remaining, gap - s.progressMs), 0, gap) : 0;
+  // Spotify counts both songs in full while they overlap, so a song that was about to end played to its end.
+  const tail =
+    current.lastPlaying && remaining - beforeSwitch <= CROSSFADE_MS
+      ? Math.max(beforeSwitch, remaining)
+      : beforeSwitch;
   const ended = finish({
     ...current,
     endedAt: tail > 0 ? current.lastAt + tail : current.endedAt,
     lastAt: current.lastAt + tail,
     msPlayed: current.msPlayed + tail,
   });
-  const head = !s.isPlaying ? 0 : clamp(s.progressMs, 0, gap - tail);
+  const head = !s.isPlaying ? 0 : clamp(s.progressMs, 0, gap - beforeSwitch);
   return {
     state: { current: startPlay(s, head), lastAt: s.at },
     finished: [ended],

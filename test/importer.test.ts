@@ -323,3 +323,22 @@ test('live plays between two separate files are kept', () => {
   assert.equal(liveMs, 2_000_000);
   db.close();
 });
+
+test('plays of one song in the same second with different lengths are all kept, in any order', () => {
+  const rows = [makeRow('x', 500_000, 1_000), makeRow('x', 500_000, 200_000)];
+  const parsed = (r: ImportRow[]): ParsedExport => ({
+    rows: r,
+    fileNames: ['a.json'],
+    spans: [{ start: 300_000, end: 500_000 }],
+  });
+  for (const order of [rows, rows.toReversed()]) {
+    const db = openDb(':memory:');
+    assert.equal(previewImport(db, parsed(order)).newPlays, 2);
+    assert.equal(runImport(db, parsed(order)).playsAdded, 2);
+    assert.equal(previewImport(db, parsed(order.toReversed())).alreadyImported, 2);
+    assert.equal(runImport(db, parsed(order.toReversed())).playsAdded, 0);
+    const { ms } = db.prepare('SELECT SUM(ms_played) AS ms FROM plays').get() as { ms: number };
+    assert.equal(ms, 201_000);
+    db.close();
+  }
+});

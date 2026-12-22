@@ -64,18 +64,18 @@ export function previewImport(db: DatabaseSync, parsed: ParsedExport): ImportPre
   const existing = new Set<string>();
   const existingRows = db
     .prepare(
-      `SELECT track_id, ended_at FROM plays
+      `SELECT track_id, ended_at, ms_played FROM plays
        WHERE source = 'import' AND ended_at BETWEEN ? AND ?`,
     )
-    .all(rangeStart, rangeEnd) as Array<{ track_id: string; ended_at: number }>;
+    .all(rangeStart, rangeEnd) as Array<{ track_id: string; ended_at: number; ms_played: number }>;
   for (const r of existingRows) {
-    existing.add(`${r.track_id}\u0000${r.ended_at}`);
+    existing.add(`${r.track_id}\u0000${r.ended_at}\u0000${r.ms_played}`);
   }
 
   let newPlays = 0;
   let alreadyImported = 0;
   for (const r of rows) {
-    const key = `${r.trackId}\u0000${r.endedAt}`;
+    const key = `${r.trackId}\u0000${r.endedAt}\u0000${r.msPlayed}`;
     if (existing.has(key)) {
       alreadyImported++;
     } else {
