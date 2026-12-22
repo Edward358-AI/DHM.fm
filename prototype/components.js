@@ -175,7 +175,7 @@ export function counter(ms, o) {
   const idAttr = o.id ? ` id="${escapeHtml(o.id)}"` : '';
   const showSwitch = o.showUnitSwitch !== false;
 
-  const groupHtml = (str, offset, unitChar, live, hidden, thousandsSep) => {
+  const groupHtml = (str, offset, unitChar, hidden, thousandsSep) => {
     let drums = '';
     for (let i = 0; i < str.length; i++) {
       const fromRight = str.length - 1 - i;
@@ -183,19 +183,19 @@ export function counter(ms, o) {
       drums += renderDrum(str[i], !hidden && offset + i < litStart, sep);
     }
     const name = unitChar === 'd' ? 'days' : unitChar === 'h' ? 'hours' : 'minutes';
-    return `<span class="counter-group${live ? ' counter-group--live' : ''}" data-counter-group="${name}"${hidden ? ' hidden' : ''}>${drums}<span class="counter-unit">${unitChar}</span></span>`;
+    return `<span class="counter-group" data-counter-group="${name}"${hidden ? ' hidden' : ''}>${drums}<span class="counter-unit">${unitChar}</span></span>`;
   };
 
   let offset = 0;
   const dayStr = d.days ?? '000';
-  const dayHtml = groupHtml(dayStr, offset, 'd', false, d.days === null, false);
+  const dayHtml = groupHtml(dayStr, offset, 'd', d.days === null, false);
   if (d.days !== null) offset += d.days.length;
 
   const hourStr = d.hours ?? '00';
-  const hourHtml = groupHtml(hourStr, offset, 'h', false, d.hours === null, false);
+  const hourHtml = groupHtml(hourStr, offset, 'h', d.hours === null, false);
   if (d.hours !== null) offset += d.hours.length;
 
-  const minHtml = groupHtml(d.minutes, offset, 'm', Boolean(o.live), false, unit === 'm');
+  const minHtml = groupHtml(d.minutes, offset, 'm', false, unit === 'm');
 
   const footHtml = (o.caption || showSwitch)
     ? `<div class="counter-foot">${o.caption ? `<div class="counter-caption">${escapeHtml(o.caption)}</div>` : '<span></span>'}${showSwitch ? unitSwitch(unit) : ''}</div>`

@@ -230,7 +230,6 @@ A recessed housing of digit drums reading `days`, `hours`, `minutes`.
 - **Unit views:** a quiet 3-option control beside the counter caption (and in Data → Display) switches totals across the app between `d h m` (default: 3+ day drums, 2 hour, 2 minute), `h m` (4+ hour drums, 2 minute), and `m` (6+ minute drums with a thousands gap), persisted across pages.
 - Unit letters `d`, `h`, `m` sit at the digit baseline, Barlow 500, 16px, `--text-3`.
 - Each drum: a vertical strip of 0–9 inside an `overflow: hidden` window, moved with `translateY`. A top and bottom fade inside the window (same hue, darker) sells the cylinder.
-- While a play is being counted live, the minutes group's housing gets a 1px amber inner hairline. That's its only accent.
 - Sizes: full (64px digits) on Home; compact (36px digits, no caption) on track, artist and album pages.
 - Screen readers get a hidden text version (`6 days, 4 hours, 13 minutes in the last 30 days`); the drums are `aria-hidden`.
 - Width check: 7 drums + units + gaps fit 343px (375 phone minus padding). Below 360px wide, digits drop to 44px.
