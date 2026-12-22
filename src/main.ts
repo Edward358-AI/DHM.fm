@@ -22,7 +22,7 @@ async function stop(): Promise<void> {
   stopping = true;
   server.close();
   server.closeAllConnections();
-  await poller.stop(); // saves the song in progress
+  await poller.stop(); // keeps the song in progress for the next start
   db.close();
   process.exit(0);
 }

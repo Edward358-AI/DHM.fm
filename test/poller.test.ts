@@ -298,33 +298,64 @@ test('NotConnected sets disconnected', async () => {
   db.close();
 });
 
-test('stop() saves the in-progress play', async () => {
-  const db = openDb(':memory:');
-  let now = 0;
-  const source: TrackerSource = {
-    async currentlyPlaying() {
-      return sample(now, 'x', now, true);
+/** Runs one poll per sample on a fresh poller, as after a restart, and returns it still running. */
+async function pollerWith(db: ReturnType<typeof openDb>, samples: Sample[]): Promise<Poller> {
+  let now = samples[0].at;
+  let cur = samples[0];
+  const poller = new Poller(
+    db,
+    {
+      async currentlyPlaying() {
+        return cur;
+      },
+      async recentlyPlayed() {
+        return [];
+      },
     },
-    async recentlyPlayed() {
-      return [];
-    },
-  };
-  const poller = new Poller(db, source, () => now);
-  await poller.runOnce();
-  now = 15_000;
-  await poller.runOnce();
-  await poller.stop();
-  await poller.stop();
-
-  const rows = db.prepare('SELECT track_id, ms_played, ended_at FROM plays').all() as Array<{
-    track_id: string;
-    ms_played: number;
-    ended_at: number;
-  }>;
-  assert.deepEqual(
-    rows.map((r) => ({ ...r })),
-    [{ track_id: 'x', ms_played: 15_000, ended_at: 15_000 }],
+    () => now,
   );
+  for (cur of samples) {
+    now = cur.at;
+    await poller.runOnce();
+  }
+  return poller;
+}
+
+function livePlays(db: ReturnType<typeof openDb>): Array<[string, number, number, number]> {
+  const rows = db.prepare('SELECT * FROM plays ORDER BY ended_at').all();
+  return rows.map((r) => [String(r.track_id), Number(r.started_at), Number(r.ended_at), Number(r.ms_played)]);
+}
+
+test('a restart mid-song leaves one play with nothing missing', async () => {
+  const db = openDb(':memory:');
+  const before = await pollerWith(db, [sample(0, 'x', 0), sample(15_000, 'x', 15_000)]);
+  await before.stop();
+  await before.stop();
+  assert.deepEqual(livePlays(db), []);
+
+  await pollerWith(db, [sample(18_000, 'x', 18_000), sample(23_000, 'y', 0)]);
+  assert.deepEqual(livePlays(db), [['x', 0, 23_000, 23_000]]);
+  db.close();
+});
+
+test('a song that ended during a restart counts to its end, and the next one from its start', async () => {
+  const db = openDb(':memory:');
+  const before = await pollerWith(db, [sample(0, 'x', 0), sample(190_000, 'x', 190_000)]);
+  await before.stop();
+  const after = await pollerWith(db, [sample(250_000, 'y', 45_000)]);
+  assert.deepEqual(livePlays(db), [['x', 0, 200_000, 200_000]]);
+  assert.equal(after.status().current?.startedAt, 205_000);
+  assert.equal(after.status().current?.msPlayed, 45_000);
+  db.close();
+});
+
+test('after more than 5 minutes off, the song is saved as it was', async () => {
+  const db = openDb(':memory:');
+  const before = await pollerWith(db, [sample(0, 'x', 0), sample(15_000, 'x', 15_000)]);
+  await before.stop();
+  const after = await pollerWith(db, [sample(315_001, 'x', 100_000)]);
+  assert.deepEqual(livePlays(db), [['x', 0, 15_000, 15_000]]);
+  assert.equal(after.status().current?.msPlayed, 0);
   db.close();
 });
 

@@ -71,6 +71,19 @@ test('repeat-one restart splits plays', () => {
   assert.equal(state.current?.startedAt, 3_000);
 });
 
+test('a song on repeat that started over during a gap is a new play', () => {
+  const { state, finished } = run([t(0, 'x', 190_000, true), t(60_000, 'x', 40_000, true)]);
+  assert.equal(finished.length, 1);
+  assert.equal(finished[0].msPlayed, 10_000);
+  assert.equal(state.current?.msPlayed, 40_000);
+  assert.equal(state.current?.startedAt, 20_000);
+});
+
+test('seeking back during a gap stays one play', () => {
+  const { finished } = run([t(0, 'x', 60_000, true), t(60_000, 'x', 30_000, true)]);
+  assert.equal(finished.length, 0);
+});
+
 test('a crossfaded song counts to its natural end', () => {
   const { state, finished } = run([t(0, 'x', 190_000, true), t(5_000, 'y', 4_000, true)]);
   assert.equal(finished[0].msPlayed, 10_000);

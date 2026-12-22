@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { insertPlay, type Play } from '../db.ts';
+import { deleteSetting, getSetting, insertPlay, setSetting, type Play } from '../db.ts';
 import { NotConnected, RateLimited, type RecentItem, type SpotifyClient } from '../spotify.ts';
 import { CROSSFADE_MS, finish, step, type Current, type TrackerState } from './plays.ts';
 
@@ -10,6 +10,10 @@ const BACKSTOP_INTERVAL_MS = 300_000;
 const BACKSTOP_WINDOW_MS = 60_000;
 // Spotify's recent plays list leaves out anything shorter.
 const MIN_LISTED_MS = 30_000;
+// Longer than an update or a reboot takes. After that, too much could have played to call it one play.
+const RESUME_MS = 300_000;
+// Holds a TrackerState as JSON. If that type changes, handle the old shape here: updates are when this is read.
+const STATE_KEY = 'tracker_state';
 
 export type TrackerSource = Pick<SpotifyClient, 'currentlyPlaying' | 'recentlyPlayed'>;
 
@@ -92,6 +96,7 @@ export class Poller {
     this.db = db;
     this.source = source;
     this.now = now;
+    this.resume();
   }
 
   status(): TrackerStatus {
@@ -134,10 +139,19 @@ export class Poller {
       this.timer = null;
     }
     if (this.inFlight) await this.inFlight;
-    if (this.trackerState.current) {
-      this.savePlay(finish(this.trackerState.current));
-      this.trackerState = { ...this.trackerState, current: null };
+    if (this.trackerState.lastAt !== null) {
+      setSetting(this.db, STATE_KEY, JSON.stringify(this.trackerState));
+      this.trackerState = { current: null, lastAt: null };
     }
+  }
+
+  private resume(): void {
+    const saved = getSetting(this.db, STATE_KEY);
+    if (saved === undefined) return;
+    const state = JSON.parse(saved) as TrackerState;
+    if (this.now() - (state.lastAt ?? 0) <= RESUME_MS) this.trackerState = state;
+    else if (state.current) this.savePlay(finish(state.current));
+    deleteSetting(this.db, STATE_KEY);
   }
 
   private savePlay(play: Play): void {
