@@ -39,6 +39,7 @@ including the branch to build on.
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------ |
 | T-10 | Finish the [build plan](docs/superpowers/plans/2026-12-20-dhm-phase1.md) Task 0: a clickable prototype of every DESIGN.md page, made-up data only.             | Neon       | Building clickable prototype on branch `phase1`.                               |
 | T-04 | Finish the build plan Tasks 1–7: tracker, Spotify client, import, Listening queries, accuracy, experiments.                                                 | Neon       | Building in isolated worktree `phase1-t04` (`C:\Users\edwrdja\Documents\DHM.fm-t04`). Stop after Task 7. |
+| T-11 | Finish the build plan Task 7b: nine fixes from the review of T-04 (phantom listening, double counts, hidden outages).                                       | Neon       | In `DHM.fm-t04`, branch `phase1-t04`. Stop for review.                        |
 
 ## Blocked
 
@@ -49,7 +50,6 @@ including the branch to build on.
 
 | ID   | Task                                                                                                                                                        | Owner      | Notes                                                                          |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------ |
-| T-11 | Finish the build plan Task 7b: nine fixes from the review of T-04 (phantom listening, double counts, hidden outages).                                       | Neon       | In `DHM.fm-t04`, branch `phase1-t04`. Stop for review.                        |
 | T-05 | Finish the build plan Tasks 8–12 through Task 12 step 7: pages, live updates and motion, PWA, Docker, setup guide.                                          | Neon       | After T-11 is reviewed and the maintainer OKs T-10's look. Stop for review.   |
 | T-06 | Request "Extended streaming history" on Spotify's privacy page.                                                                                             | Maintainer | Start now: Spotify can take up to 30 days. Import it under Data after T-08.   |
 | T-07 | Read Spotify's updated developer terms before going live.                                                                                                   | Maintainer | In force 2027-01-07 (PLAN.md § Constraints). Before T-08.                     |
