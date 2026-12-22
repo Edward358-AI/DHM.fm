@@ -8,6 +8,8 @@ const POLL_IDLE_MS = 30_000;
 const IDLE_THRESHOLD_MS = 300_000;
 const BACKSTOP_INTERVAL_MS = 300_000;
 const BACKSTOP_WINDOW_MS = 60_000;
+// Spotify's recent plays list leaves out anything shorter.
+const MIN_LISTED_MS = 30_000;
 
 export type TrackerSource = Pick<SpotifyClient, 'currentlyPlaying' | 'recentlyPlayed'>;
 
@@ -33,14 +35,24 @@ export function backstop(
      END
      LIMIT 1`,
   );
+  const previousStmt = db.prepare(
+    'SELECT ended_at FROM plays WHERE superseded_by IS NULL AND ended_at < ? ORDER BY ended_at DESC LIMIT 1',
+  );
   let added = 0;
-  for (const item of items) {
+  // Oldest first, so the play before each one is already stored.
+  for (const item of items.toSorted((a, b) => a.playedAt - b.playedAt)) {
     if (current && current.trackId === item.trackId && item.playedAt >= current.startedAt - BACKSTOP_WINDOW_MS) {
       continue;
     }
     if (matchStmt.get({ id: item.trackId, playedAt: item.playedAt, fade: CROSSFADE_MS, window: BACKSTOP_WINDOW_MS })) {
       continue;
     }
+    const previousEnd = previousStmt.get(item.playedAt)?.ended_at;
+    const free = previousEnd == null ? Infinity : item.playedAt - Number(previousEnd);
+    const msPlayed =
+      item.durationMs - free <= CROSSFADE_MS
+        ? item.durationMs
+        : Math.min(item.durationMs, Math.max(free, MIN_LISTED_MS));
     insertPlay(db, {
       trackId: item.trackId,
       trackName: item.trackName,
@@ -48,9 +60,9 @@ export function backstop(
       albumName: item.albumName,
       artistIds: item.artistIds,
       trackMs: item.durationMs,
-      startedAt: item.playedAt - item.durationMs,
+      startedAt: item.playedAt - msPlayed,
       endedAt: item.playedAt,
-      msPlayed: item.durationMs,
+      msPlayed,
       source: 'backstop',
       estimated: true,
       seenUntil: null,

@@ -676,7 +676,7 @@ Reduced motion: counter values crossfade (120ms), thumb jumps, bars swap, needle
 **Source sheet text** (opened from the source strip):
 - Live: `Counted second by second while the song played.`
 - Import: `From your Spotify export, which replaces anything DHM counted for the same days.`
-- Estimated: `Found in Spotify's recent plays after live tracking missed it. Counted as the full song length.`
+- Estimated: `Found in Spotify's recent plays after live tracking missed it. Counted as the full song length, or less if there wasn't time to play it all.`
 
 **Time format** (from the plan, `2d 4h 13m`)
 

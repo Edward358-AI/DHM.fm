@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../src/db.ts';
+import { insertPlay, openDb, type Play } from '../src/db.ts';
 import { NotConnected, RateLimited, type RecentItem } from '../src/spotify.ts';
 import type { Sample, TrackSample } from '../src/tracker/plays.ts';
 import { backstop, Poller, type TrackerSource } from '../src/tracker/poller.ts';
@@ -182,6 +182,44 @@ test('backstop adds a missed repeat right before a tracked one', async () => {
   assert.equal(backstop(db, items, null), 1);
   const added = db.prepare("SELECT ended_at FROM plays WHERE source = 'backstop'").all();
   assert.deepEqual(added.map((r) => r.ended_at), [1_009_000]);
+  db.close();
+});
+
+function estimates(db: ReturnType<typeof openDb>): Array<[string, number, number]> {
+  const rows = db.prepare("SELECT * FROM plays WHERE source = 'backstop' ORDER BY ended_at").all();
+  return rows.map((r) => [String(r.track_id), Number(r.started_at), Number(r.ms_played)]);
+}
+
+test('a skipped song is estimated at the time it had, not its full length', () => {
+  const db = openDb(':memory:');
+  backstop(db, [recent('y', 1_064_000, 350_000), recent('x', 1_000_000, 200_000)], null);
+  assert.deepEqual(estimates(db), [['x', 800_000, 200_000], ['y', 1_000_000, 64_000]]);
+  db.close();
+});
+
+test('a crossfaded song is still estimated in full', () => {
+  const db = openDb(':memory:');
+  backstop(db, [recent('y', 1_211_000, 220_000), recent('x', 1_000_000, 200_000)], null);
+  assert.deepEqual(estimates(db), [['x', 800_000, 200_000], ['y', 991_000, 220_000]]);
+  db.close();
+});
+
+test('an estimated play is at least 30 s, because Spotify lists nothing shorter', () => {
+  const db = openDb(':memory:');
+  backstop(db, [recent('y', 1_022_000, 220_000), recent('x', 1_000_000, 200_000)], null);
+  assert.deepEqual(estimates(db), [['x', 800_000, 200_000], ['y', 992_000, 30_000]]);
+  db.close();
+});
+
+test('an estimated play never overlaps the tracked play before it', () => {
+  const db = openDb(':memory:');
+  const live: Play = {
+    trackId: 'x', trackName: 'x', artistName: 'a', albumName: 'b', artistIds: null, trackMs: 200_000,
+    startedAt: 1_000_000, endedAt: 1_120_000, msPlayed: 120_000, source: 'live', estimated: false, seenUntil: 1_120_000,
+  };
+  insertPlay(db, live);
+  backstop(db, [recent('y', 1_170_000)], null);
+  assert.deepEqual(estimates(db), [['y', 1_120_000, 50_000]]);
   db.close();
 });
 
