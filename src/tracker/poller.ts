@@ -178,6 +178,7 @@ export class Poller {
         } else {
           console.error('Tracker poll error:', err);
           liveDelay = POLL_IDLE_MS;
+          this.nextBackstopAt = Math.max(this.nextBackstopAt, t + POLL_IDLE_MS);
           skipBackstop = true;
         }
       }

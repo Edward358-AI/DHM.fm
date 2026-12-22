@@ -464,3 +464,31 @@ test('lastPollAt stays at the last answer', async () => {
   assert.equal(poller.status().lastPollAt, 10_000);
   db.close();
 });
+
+test('an outage retries every 30 s and catches up as soon as it ends', async () => {
+  const db = openDb(':memory:');
+  let now = 10_000;
+  let fail = true;
+  let recentCalls = 0;
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      if (fail) throw new Error('network down');
+      return sample(now, 'x', 0, true);
+    },
+    async recentlyPlayed() {
+      recentCalls++;
+      return [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  for (let i = 0; i < 20; i++) {
+    assert.equal(await poller.runOnce(), 30_000);
+    now += 30_000;
+  }
+  assert.equal(recentCalls, 0);
+
+  fail = false;
+  assert.equal(await poller.runOnce(), 5_000);
+  assert.equal(recentCalls, 1);
+  db.close();
+});
