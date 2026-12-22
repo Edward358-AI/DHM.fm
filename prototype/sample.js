@@ -506,34 +506,49 @@ export const ACCURACY_DATA = (() => {
     specExp += v.exportMin;
     specTrk += v.trackedMin;
   }
-  const remDays = 43 - special.size;
-  const remExp = totalExportMin - specExp;
-  const remTrk = totalTrackedMin - specTrk;
-  const baseExp = Math.floor(remExp / remDays);
-  const baseTrk = Math.floor(remTrk / remDays);
-  let extraExp = remExp - baseExp * remDays;
-  let extraTrk = remTrk - baseTrk * remDays;
+  const remIdxs = [];
+  const rawExp = new Array(43).fill(0);
+  const rawTrk = new Array(43).fill(0);
+  const deltaPattern = [-14, 12, -8, 0, 9, -18, 6, -11, 15, -5];
+
+  for (let i = 0; i < 43; i++) {
+    const iso = new Date(start + i * DAY).toISOString().slice(0, 10);
+    if (special.has(iso)) {
+      const s = special.get(iso);
+      rawExp[i] = s.exportMin;
+      rawTrk[i] = s.trackedMin;
+    } else {
+      const k = remIdxs.length;
+      remIdxs.push(i);
+      const wave = ((k * 73) % 160) - 80;
+      rawExp[i] = 592 + wave;
+      rawTrk[i] = rawExp[i] + deltaPattern[k % deltaPattern.length];
+    }
+  }
+
+  let expDiff = totalExportMin - rawExp.reduce((a, b) => a + b, 0);
+  let trkDiff = totalTrackedMin - rawTrk.reduce((a, b) => a + b, 0);
+  for (let j = 0; expDiff !== 0; j++) {
+    const idx = remIdxs[j % remIdxs.length];
+    const step = expDiff > 0 ? 1 : -1;
+    rawExp[idx] += step;
+    expDiff -= step;
+  }
+  for (let j = 0; trkDiff !== 0; j++) {
+    const idx = remIdxs[j % remIdxs.length];
+    const step = trkDiff > 0 ? 1 : -1;
+    rawTrk[idx] += step;
+    trkDiff -= step;
+  }
 
   for (let i = 0; i < 43; i++) {
     const t = start + i * DAY;
-    const d = new Date(t);
-    const iso = d.toISOString().slice(0, 10);
-    let expMin;
-    let trkMin;
-    if (special.has(iso)) {
-      ({ exportMin: expMin, trackedMin: trkMin } = special.get(iso));
-    } else {
-      const wave = ((i * 37) % 120) - 60;
-      expMin = baseExp + wave + (extraExp > 0 ? 1 : 0);
-      trkMin = baseTrk + wave + (extraTrk > 0 ? 1 : 0);
-      if (extraExp > 0) extraExp--;
-      if (extraTrk > 0) extraTrk--;
-    }
+    const iso = new Date(t).toISOString().slice(0, 10);
     days.push({
       day: iso,
       start: t,
-      exportMs: expMin * MIN,
-      trackedMs: trkMin * MIN,
+      exportMs: rawExp[i] * MIN,
+      trackedMs: rawTrk[i] * MIN,
     });
   }
 

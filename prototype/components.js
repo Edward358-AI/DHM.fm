@@ -291,7 +291,7 @@ export function dayBars(b, range, prefs, now) {
       ${barsHtml}
     </div>
     <div class="bars-ends tnum"><span>${escapeHtml(startLabel)}</span><span>${escapeHtml(endLabel)}</span></div>
-    <table class="sr-only"><caption>Listening over time</caption><tbody>${srRows}</tbody></table>
+    <div class="sr-only"><table><caption>Listening over time</caption><tbody>${srRows}</tbody></table></div>
   </div>`;
 }
 
@@ -546,16 +546,23 @@ export function comparisonChart(days, prefs, now) {
   const midHours = Math.round(maxHours / 2);
 
   const cols = days.map((d, idx) => {
-    const expH = Math.round((d.exportMs / ceilMs) * 100);
-    const trkH = Math.round((d.trackedMs / ceilMs) * 100);
+    const baseMs = Math.min(d.exportMs, d.trackedMs);
+    const topMs = Math.max(d.exportMs, d.trackedMs);
+    const baseH = (baseMs / ceilMs) * 100;
+    const rawGapH = ((topMs - baseMs) / ceilMs) * 100;
+    const hasGap = d.trackedMs !== d.exportMs;
+    const gapH = hasGap ? Math.max(rawGapH, 1.4) : 0;
+    const visBaseH = hasGap ? Math.min(baseH, 100 - gapH) : baseH;
+    const topEdge = visBaseH + gapH;
     const diff = d.exportMs > 0 ? ((d.trackedMs - d.exportMs) / d.exportMs) * 100 : 0;
     const off10 = Math.abs(diff) > 10;
-    const dotBottom = Math.min(96, Math.max(expH, trkH) + 4);
+    const dotBottom = Math.min(96, topEdge + 3);
+    const gapCls = d.trackedMs < d.exportMs ? 'comp-gap--under' : 'comp-gap--over';
     const label = `${formatDate(d.start, prefs, now)}   Export ${formatDhm(d.exportMs, prefs.unit, prefs.locale)}   Tracked ${formatDhm(d.trackedMs, prefs.unit, prefs.locale)}   ${formatPct(diff)}`;
     return `<div class="comp-day" data-comp-idx="${idx}" data-label="${escapeHtml(label)}">
-      <div class="comp-export" style="height:${expH}%"></div>
-      <div class="comp-tracked" style="height:${trkH}%"></div>
-      ${off10 ? `<span class="comp-dot" style="bottom:${dotBottom}%"></span>` : ''}
+      <div class="comp-base${hasGap ? ' comp-base--capped' : ''}" style="height:${visBaseH.toFixed(2)}%"></div>
+      ${hasGap ? `<div class="comp-gap ${gapCls}" style="bottom:${visBaseH.toFixed(2)}%;height:${gapH.toFixed(2)}%"></div>` : ''}
+      ${off10 ? `<span class="comp-dot" style="bottom:${dotBottom.toFixed(2)}%"></span>` : ''}
     </div>`;
   }).join('');
 
@@ -577,7 +584,12 @@ export function comparisonChart(days, prefs, now) {
       </div>
     </div>
     <div class="bars-ends tnum"><span>${escapeHtml(formatDate(days[0].start, prefs, now))}</span><span>${escapeHtml(formatDate(days[days.length - 1].start, prefs, now))}</span></div>
-    <table class="sr-only"><caption>Tracked vs export per day</caption><tbody>${srRows}</tbody></table>
+    <div class="comp-legend">
+      <span class="source-legend-item"><span class="comp-swatch comp-swatch--matched" aria-hidden="true"></span><span>Matched</span></span>
+      <span class="source-legend-item"><span class="comp-swatch comp-swatch--under" aria-hidden="true"></span><span>Undercount</span></span>
+      <span class="source-legend-item"><span class="comp-swatch comp-swatch--over" aria-hidden="true"></span><span>Overcount</span></span>
+    </div>
+    <div class="sr-only"><table><caption>Tracked vs export per day</caption><tbody>${srRows}</tbody></table></div>
   </div>`;
 }
 

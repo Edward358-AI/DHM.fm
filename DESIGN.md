@@ -382,8 +382,11 @@ A backlit VU-style gauge showing how far DHM's total is from Spotify's export ov
 
 Per day over the overlap: what Spotify exported vs what DHM tracked.
 
-- Each day is a pair drawn as one shape: an outline bar (1px `--text-2`, no fill) = Spotify's export, and a solid `--amber` bar half as wide, centered inside it = what DHM tracked. When they agree the amber fills the outline to the top; an undercount stops short, an overcount pokes out. Outline vs solid tells them apart without color.
-- Days off by more than 10% get a small `--text-2` dot above the bar.
+- Each day is one borderless bar reaching `max(export, tracked)`:
+  - **Matched** (`min(export, tracked)`): solid muted neutral (`--text-3` at 35%).
+  - **Undercount** (`tracked < export`): diagonal hatch in `--neg` from `tracked` up to `export` (time in Spotify's export that DHM missed).
+  - **Overcount** (`tracked > export`): solid `--amber` from `export` up to `tracked` (extra time DHM counted).
+- Days off by more than 10% get a small `--text-2` dot above the bar. A quiet 13px legend (`Matched`, `Undercount`, `Overcount`) sits under the date labels.
 - Height 240 desktop, 180 phone. Over 90 days, aggregate to weeks so bars stay ≥ 4px wide. No horizontal scrolling.
 - Scrub like the day bars: label shows `Dec 3   Export 3h 12m   Tracked 3h 05m   −3.6%`.
 - Y-axis: 3 gridlines in `--line`, labels in hours, 13px `--text-3`.
