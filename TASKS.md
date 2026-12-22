@@ -24,7 +24,7 @@ including the branch to build on.
   your steps are ticked, and everything is committed on `phase1`. Then stop for the maintainer to
   review; nothing goes to `main` or GitHub without their OK. Once it's merged, move the task to
   Done with the short hash of the commit that landed it on `main` and the date.
-- **Found new work?** Add it under Open with the next free ID (`T-11+`). Leave Owner as `—` if it
+- **Found new work?** Add it under Open with the next free ID (`T-12+`). Leave Owner as `—` if it
   isn't obvious who should do it, and the maintainer will assign it. One task is one change that
   can land on its own, so split anything bigger.
 - **Spec files:** If directly prompted to write a spec file, add **one** task row linking to it
@@ -49,7 +49,8 @@ including the branch to build on.
 
 | ID   | Task                                                                                                                                                        | Owner      | Notes                                                                          |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------ |
-| T-05 | Finish the build plan Tasks 8–12 through Task 12 step 7: pages, live updates and motion, PWA, Docker, setup guide.                                          | Neon       | After T-04 is reviewed and the maintainer OKs T-10's look. Stop for review.   |
+| T-11 | Finish the build plan Task 7b: nine fixes from the review of T-04 (phantom listening, double counts, hidden outages).                                       | Neon       | In `DHM.fm-t04`, branch `phase1-t04`. Stop for review.                        |
+| T-05 | Finish the build plan Tasks 8–12 through Task 12 step 7: pages, live updates and motion, PWA, Docker, setup guide.                                          | Neon       | After T-11 is reviewed and the maintainer OKs T-10's look. Stop for review.   |
 | T-06 | Request "Extended streaming history" on Spotify's privacy page.                                                                                             | Maintainer | Start now: Spotify can take up to 30 days. Import it under Data after T-08.   |
 | T-07 | Read Spotify's updated developer terms before going live.                                                                                                   | Maintainer | In force 2027-01-07 (PLAN.md § Constraints). Before T-08.                     |
 | T-08 | Deploy: create the Spotify app, fill `.env` on the server, start it, Connect Spotify, check a live play (build plan Task 12 steps 8–9).                      | Maintainer | After T-05 and T-07. Server details in `local/SERVER.md`.                      |
