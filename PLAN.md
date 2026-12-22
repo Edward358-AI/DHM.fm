@@ -60,7 +60,7 @@ Hosted trackers can drift from Spotify's real numbers between imports (stats.fm 
 - Poll every 5 s while something plays; slow to every 30 s after 5 minutes of nothing playing.
 - A **play** is continuous time on one track. It ends when the track changes, or when the same track restarts from near 0 (repeat-one).
 - Listened time = wall-clock time between polls while `is_playing` is true and the track hasn't changed. Pauses don't count. Seeking doesn't add or remove time; we count time actually spent playing.
-- Backstop: every 5 min, read "recently played". Any play there with no matching live play (same track, end time within ~60 s) is stored with source `backstop` and duration marked as estimated (track length).
+- Backstop: every 5 min, read "recently played". Any play there with no matching live play (same track, end time within ~60 s) is stored with source `backstop` and duration marked as estimated (full track length, or capped to the gap since the previous play's end if there wasn't time to play it all).
 - Every 429 is logged (time, endpoint, reason, Retry-After). Over a few weeks that log shows the real limits without testing them on purpose.
 
 ### What counts as a "stream"

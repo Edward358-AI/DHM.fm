@@ -615,7 +615,7 @@ export function sourceSheetDialog() {
     <div class="sheet-list">
       <div class="sheet-item"><strong>Live</strong><span class="secondary-text">Counted second by second while the song played.</span></div>
       <div class="sheet-item"><strong>Import</strong><span class="secondary-text">From your Spotify export, which replaces anything DHM counted for the same days.</span></div>
-      <div class="sheet-item"><strong>Estimated</strong><span class="secondary-text">Found in Spotify's recent plays after live tracking missed it. Counted as the full song length.</span></div>
+      <div class="sheet-item"><strong>Estimated</strong><span class="secondary-text">Found in Spotify's recent plays after live tracking missed it. Counted as the full song length, or less if there wasn't time to play it all.</span></div>
     </div>
     <button type="button" class="btn btn-secondary" data-close-source-sheet>Close</button>
   </dialog>`;

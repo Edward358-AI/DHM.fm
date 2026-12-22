@@ -667,14 +667,14 @@ Reduced motion: counter values crossfade (120ms), thumb jumps, bars swap, needle
 | Short play | A play under 30 s (still adds time) | Skip (unless Spotify flagged it skipped) |
 | Live | Counted by DHM while it played | Real-time |
 | Import | From your Spotify export | Uploaded data |
-| Estimated | From Spotify's recent plays when live tracking missed it; length assumed to be the whole track | Backstop (internal word only) |
+| Estimated | From Spotify's recent plays when live tracking missed it; counted as the full song length, or less if there wasn't time to play it all | Backstop (internal word only) |
 | Export | Spotify's Extended streaming history file | Data dump |
 | Tracked | What DHM counted (live + estimated) | Recorded |
 
 **Source sheet text** (opened from the source strip):
 - Live: `Counted second by second while the song played.`
 - Import: `From your Spotify export, which replaces anything DHM counted for the same days.`
-- Estimated: `Found in Spotify's recent plays after live tracking missed it. Counted as the full song length.`
+- Estimated: `Found in Spotify's recent plays after live tracking missed it. Counted as the full song length, or less if there wasn't time to play it all.`
 
 **Time format** (from the plan, `2d 4h 13m`)
 
