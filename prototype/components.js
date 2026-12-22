@@ -9,16 +9,41 @@ export function escapeHtml(s) {
     .replace(/'/g, '&#39;');
 }
 
-export function formatDhm(ms) {
+export function formatDhm(ms, unit = 'dhm', locale = 'en-US') {
   if (ms <= 0) return '0m';
   if (ms < 60_000) return '<1m';
   const totalMin = Math.floor(ms / 60_000);
+  const fmt = (n) => new Intl.NumberFormat(locale || 'en-US').format(n);
+  if (unit === 'm') return `${fmt(totalMin)}m`;
+  if (unit === 'hm') {
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return h > 0 ? `${fmt(h)}h ${m}m` : `${m}m`;
+  }
   const d = Math.floor(totalMin / 1440);
   const h = Math.floor((totalMin % 1440) / 60);
   const m = totalMin % 60;
-  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (d > 0) return `${fmt(d)}d ${h}h ${m}m`;
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
+}
+
+export function formatSrDuration(ms, unit = 'dhm', suffix = '') {
+  const totalMin = Math.floor(Math.max(0, ms) / 60_000);
+  let text;
+  if (unit === 'm') {
+    text = `${totalMin} ${totalMin === 1 ? 'minute' : 'minutes'}`;
+  } else if (unit === 'hm') {
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    text = h > 0 ? `${h} ${h === 1 ? 'hour' : 'hours'}, ${m} ${m === 1 ? 'minute' : 'minutes'}` : `${m} ${m === 1 ? 'minute' : 'minutes'}`;
+  } else {
+    const d = Math.floor(totalMin / 1440);
+    const h = Math.floor((totalMin % 1440) / 60);
+    const m = totalMin % 60;
+    text = `${d} ${d === 1 ? 'day' : 'days'}, ${h} ${h === 1 ? 'hour' : 'hours'}, ${m} ${m === 1 ? 'minute' : 'minutes'}`;
+  }
+  return suffix ? `${text} ${suffix}` : text;
 }
 
 export function formatClock(ms) {
@@ -119,45 +144,79 @@ export const ICONS = {
   'chevron-left': `<svg ${SVG_ATTRS}><path d="m15 18-6-6 6-6"/></svg>`,
 };
 
-function renderDrum(digit, unlit) {
+function renderDrum(digit, unlit, sep = false) {
   let cells = '';
   for (let i = 0; i <= 9; i++) cells += `<span class="drum-digit">${i}</span>`;
-  return `<span class="drum${unlit ? ' drum--unlit' : ''}" data-digit="${digit}"><span class="drum-strip" style="transform:translateY(-${Number(digit) * 10}%)">${cells}</span></span>`;
+  return `<span class="drum${unlit ? ' drum--unlit' : ''}${sep ? ' drum--sep' : ''}" data-digit="${digit}"><span class="drum-strip" style="transform:translateY(-${Number(digit) * 10}%)">${cells}</span></span>`;
+}
+
+const UNIT_OPTIONS = [
+  { key: 'dhm', label: 'd h m' },
+  { key: 'hm', label: 'h m' },
+  { key: 'm', label: 'm' },
+];
+
+export function unitSwitch(current = 'dhm') {
+  const buttons = UNIT_OPTIONS.map((u) => {
+    const active = u.key === current;
+    return `<button type="button" class="unit-switch-btn" role="radio" aria-checked="${active}" data-unit="${u.key}" tabindex="${active ? '0' : '-1'}">${u.label}</button>`;
+  }).join('');
+  return `<div class="unit-switch" role="radiogroup" aria-label="Counter units" data-unit-switch>${buttons}</div>`;
 }
 
 export function counter(ms, o) {
-  const d = drumDigits(ms);
-  const all = d.days + d.hours + d.minutes;
+  const unit = o.unit || 'dhm';
+  const d = drumDigits(ms, unit);
+  const all = (d.days ?? '') + (d.hours ?? '') + d.minutes;
   const firstNonZero = all.search(/[1-9]/);
   const litStart = firstNonZero === -1 ? all.length - 1 : firstNonZero;
-  const is4d = d.days.length >= 4;
+  const is4d = all.length >= 8;
   const sizeCls = o.size === 'compact' ? 'counter--compact' : 'counter--full';
   const idAttr = o.id ? ` id="${escapeHtml(o.id)}"` : '';
+  const showSwitch = o.showUnitSwitch !== false;
 
-  const groupHtml = (str, offset, unit, live) => {
+  const groupHtml = (str, offset, unitChar, live, hidden, thousandsSep) => {
     let drums = '';
     for (let i = 0; i < str.length; i++) {
-      drums += renderDrum(str[i], offset + i < litStart);
+      const fromRight = str.length - 1 - i;
+      const sep = thousandsSep && fromRight > 0 && fromRight % 3 === 0;
+      drums += renderDrum(str[i], !hidden && offset + i < litStart, sep);
     }
-    return `<span class="counter-group${live ? ' counter-group--live' : ''}" data-counter-group="${unit === 'd' ? 'days' : unit === 'h' ? 'hours' : 'minutes'}">${drums}<span class="counter-unit">${unit}</span></span>`;
+    const name = unitChar === 'd' ? 'days' : unitChar === 'h' ? 'hours' : 'minutes';
+    return `<span class="counter-group${live ? ' counter-group--live' : ''}" data-counter-group="${name}"${hidden ? ' hidden' : ''}>${drums}<span class="counter-unit">${unitChar}</span></span>`;
   };
 
-  return `<div${idAttr} class="counter ${sizeCls}${is4d ? ' counter--4d' : ''}" data-ms="${Math.max(0, Math.floor(ms))}">
+  let offset = 0;
+  const dayStr = d.days ?? '000';
+  const dayHtml = groupHtml(dayStr, offset, 'd', false, d.days === null, false);
+  if (d.days !== null) offset += d.days.length;
+
+  const hourStr = d.hours ?? '00';
+  const hourHtml = groupHtml(hourStr, offset, 'h', false, d.hours === null, false);
+  if (d.hours !== null) offset += d.hours.length;
+
+  const minHtml = groupHtml(d.minutes, offset, 'm', Boolean(o.live), false, unit === 'm');
+
+  const footHtml = (o.caption || showSwitch)
+    ? `<div class="counter-foot">${o.caption ? `<div class="counter-caption">${escapeHtml(o.caption)}</div>` : '<span></span>'}${showSwitch ? unitSwitch(unit) : ''}</div>`
+    : '';
+
+  return `<div${idAttr} class="counter ${sizeCls}${is4d ? ' counter--4d' : ''}" data-ms="${Math.max(0, Math.floor(ms))}" data-unit="${escapeHtml(unit)}">
     <span class="sr-only">${escapeHtml(o.srText)}</span>
     <div class="counter-housing" aria-hidden="true">
-      ${groupHtml(d.days, 0, 'd', false)}
-      ${groupHtml(d.hours, d.days.length, 'h', false)}
-      ${groupHtml(d.minutes, d.days.length + 2, 'm', Boolean(o.live))}
+      ${dayHtml}
+      ${hourHtml}
+      ${minHtml}
     </div>
-    ${o.caption ? `<div class="counter-caption">${escapeHtml(o.caption)}</div>` : ''}
+    ${footHtml}
     ${o.meta ? `<div class="counter-meta tnum">${escapeHtml(o.meta)}</div>` : ''}
   </div>`;
 }
 
-export function sourceStrip(s) {
+export function sourceStrip(s, prefs = { unit: 'dhm', locale: 'en-US' }) {
   const total = s.import + s.live + s.estimated;
   const pct = (v) => (total > 0 ? ((v / total) * 100).toFixed(3) : '0');
-  const fmt = (v) => (v > 0 && v < 60_000 ? '<1m' : formatDhm(v));
+  const fmt = (v) => (v > 0 && v < 60_000 ? '<1m' : formatDhm(v, prefs.unit, prefs.locale));
   const estLabel = s.estimated > 0 ? `≈${fmt(s.estimated)}` : '0m';
 
   return `<div class="source-strip-wrap">
@@ -224,7 +283,7 @@ export function dayBars(b, range, prefs, now) {
   const startLabel = b.length ? (range === 'today' ? formatTime(b[0].start, prefs) : range === 'all' ? String(new Date(b[0].start).getUTCFullYear()) : formatDate(b[0].start, prefs, now)) : '';
   const endLabel = range === 'today' ? 'Now' : range === '12m' ? 'This month' : range === 'all' ? String(new Date(now).getUTCFullYear()) : 'Today';
 
-  const srRows = b.map((bucket) => `<tr><td>${escapeHtml(barLabel(bucket, range, prefs, now))}</td><td>${escapeHtml(formatDhm(bucket.ms))}</td></tr>`).join('');
+  const srRows = b.map((bucket) => `<tr><td>${escapeHtml(barLabel(bucket, range, prefs, now))}</td><td>${escapeHtml(formatDhm(bucket.ms, prefs.unit, prefs.locale))}</td></tr>`).join('');
 
   return `<div class="bars-wrap">
     <div class="bars-readout" data-bars-readout aria-live="off">&nbsp;</div>
@@ -276,7 +335,7 @@ export function nowPlaying(status, latest, prefs, now) {
   </section>`;
 }
 
-export function rankedList(rows, kind, prefs = { locale: 'en-US' }) {
+export function rankedList(rows, kind, prefs = { locale: 'en-US', unit: 'dhm' }) {
   if (!rows.length) {
     return `<p class="secondary-text">Nothing played in this range yet</p>`;
   }
@@ -288,7 +347,7 @@ export function rankedList(rows, kind, prefs = { locale: 'en-US' }) {
         ? artistUrl(row.artistName)
         : albumUrl(row.artistName, row.albumName);
     const pct = Math.max(2, Math.round((row.ms / topMs) * 100));
-    const timeText = (row.estimatedMs > 0 ? '≈' : '') + formatDhm(row.ms);
+    const timeText = (row.estimatedMs > 0 ? '≈' : '') + formatDhm(row.ms, prefs.unit, prefs.locale);
     const streamLabel = `${formatCount(row.streams, prefs)} ${row.streams === 1 ? 'stream' : 'streams'}`;
     const hiddenAttr = i >= 10 ? ' hidden' : '';
     return `<a href="${href}" class="ranked-row" data-rank-row${hiddenAttr}>
@@ -427,7 +486,7 @@ export function sourceSheetDialog() {
   </dialog>`;
 }
 
-export function driftMeter(report) {
+export function driftMeter(report, prefs = { unit: 'dhm', locale: 'en-US' }) {
   const targetAngle = needleAngle(report.diffPct ?? 0);
   // Pivot (160, 144), arc radius 116, -45deg to +45deg
   const pt = (deg, r) => {
@@ -475,7 +534,7 @@ export function driftMeter(report) {
       <circle cx="160" cy="144" r="7" fill="var(--meter-ink)"/>
     </svg>
     <div class="big-figure tnum">${escapeHtml(formatPct(report.diffPct))}</div>
-    <p class="prose">DHM tracked ${escapeHtml(formatDhm(report.trackedMs))}. Spotify's export has ${escapeHtml(formatDhm(report.exportMs))}.</p>
+    <p class="prose">DHM tracked ${escapeHtml(formatDhm(report.trackedMs, prefs.unit, prefs.locale))}. Spotify's export has ${escapeHtml(formatDhm(report.exportMs, prefs.unit, prefs.locale))}.</p>
     <div class="meta-text">Nov 2 to Dec 14, 2026. Negative means DHM counted less.</div>
   </div>`;
 }
@@ -492,7 +551,7 @@ export function comparisonChart(days, prefs, now) {
     const diff = d.exportMs > 0 ? ((d.trackedMs - d.exportMs) / d.exportMs) * 100 : 0;
     const off10 = Math.abs(diff) > 10;
     const dotBottom = Math.min(96, Math.max(expH, trkH) + 4);
-    const label = `${formatDate(d.start, prefs, now)}   Export ${formatDhm(d.exportMs)}   Tracked ${formatDhm(d.trackedMs)}   ${formatPct(diff)}`;
+    const label = `${formatDate(d.start, prefs, now)}   Export ${formatDhm(d.exportMs, prefs.unit, prefs.locale)}   Tracked ${formatDhm(d.trackedMs, prefs.unit, prefs.locale)}   ${formatPct(diff)}`;
     return `<div class="comp-day" data-comp-idx="${idx}" data-label="${escapeHtml(label)}">
       <div class="comp-export" style="height:${expH}%"></div>
       <div class="comp-tracked" style="height:${trkH}%"></div>
@@ -502,7 +561,7 @@ export function comparisonChart(days, prefs, now) {
 
   const srRows = days.map((d) => {
     const diff = d.exportMs > 0 ? ((d.trackedMs - d.exportMs) / d.exportMs) * 100 : 0;
-    return `<tr><td>${escapeHtml(formatDate(d.start, prefs, now))}</td><td>${escapeHtml(formatDhm(d.exportMs))}</td><td>${escapeHtml(formatDhm(d.trackedMs))}</td><td>${escapeHtml(formatPct(diff))}</td></tr>`;
+    return `<tr><td>${escapeHtml(formatDate(d.start, prefs, now))}</td><td>${escapeHtml(formatDhm(d.exportMs, prefs.unit, prefs.locale))}</td><td>${escapeHtml(formatDhm(d.trackedMs, prefs.unit, prefs.locale))}</td><td>${escapeHtml(formatPct(diff))}</td></tr>`;
   }).join('');
 
   return `<div class="comp-chart-wrap">

@@ -15,6 +15,7 @@ import {
 import {
   escapeHtml,
   formatDhm,
+  formatSrDuration,
   formatClock,
   formatPct,
   formatCount,
@@ -45,11 +46,14 @@ import {
 const params = new URLSearchParams(location.search);
 const VALID_RANGES = new Set(['today', '7d', '30d', '12m', 'all']);
 const VALID_STATES = new Set(['playing', 'paused', 'idle', 'rate-limited', 'disconnected', 'offline', 'empty']);
+const VALID_UNITS = new Set(['dhm', 'hm', 'm']);
 
 function getPrefs() {
   const theme = localStorage.getItem('dhm_theme') || 'system';
   const clock = localStorage.getItem('dhm_clock') || '24';
-  return { theme, clock, locale: 'en-US' };
+  const rawUnit = localStorage.getItem('dhm_unit');
+  const unit = rawUnit && VALID_UNITS.has(rawUnit) ? rawUnit : 'dhm';
+  return { theme, clock, unit, locale: 'en-US' };
 }
 
 function applyTheme(theme) {
@@ -105,6 +109,40 @@ function wireSegmented(seg, onPick) {
     if (btn) select(btn);
   });
   seg.addEventListener('keydown', (e) => {
+    const cur = btns.indexOf(document.activeElement);
+    if (cur === -1) return;
+    let next = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (cur + 1) % btns.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (cur - 1 + btns.length) % btns.length;
+    if (next !== -1) {
+      e.preventDefault();
+      btns[next].focus();
+      select(btns[next]);
+    }
+  });
+}
+
+function wireUnitSwitch(prefs, onChange) {
+  const group = document.querySelector('[data-unit-switch]');
+  if (!group) return;
+  const btns = [...group.querySelectorAll('[role="radio"]')];
+  const select = (btn) => {
+    const unit = btn.dataset.unit;
+    if (!unit || !VALID_UNITS.has(unit) || unit === prefs.unit) return;
+    prefs.unit = unit;
+    localStorage.setItem('dhm_unit', unit);
+    for (const b of btns) {
+      const hit = b === btn;
+      b.setAttribute('aria-checked', String(hit));
+      b.tabIndex = hit ? 0 : -1;
+    }
+    onChange(unit);
+  };
+  group.addEventListener('click', (e) => {
+    const btn = e.target.closest('[role="radio"]');
+    if (btn) select(btn);
+  });
+  group.addEventListener('keydown', (e) => {
     const cur = btns.indexOf(document.activeElement);
     if (cur === -1) return;
     let next = -1;
@@ -323,7 +361,7 @@ function renderHome() {
     const meta = isEmpty
       ? ''
       : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
-    const srText = `${formatDhm(bundle.ms)} ${rangeCaption(r).toLowerCase()}`;
+    const srText = formatSrDuration(bundle.ms, prefs.unit, rangeCaption(r).toLowerCase());
 
     const emptyNotice = isEmpty
       ? `<div class="card" style="display:flex;flex-direction:column;gap:12px;">
@@ -348,9 +386,9 @@ function renderHome() {
     return `<div class="split">
       <div class="rail">
         <div class="sticky-range">${rangeSwitch(r)}</div>
-        <div data-counter-wrap>${counter(bundle.ms, { id: 'home-counter', size: 'full', caption: rangeCaption(r), meta, srText, live: homeState === 'playing' })}</div>
+        <div data-counter-wrap>${counter(bundle.ms, { id: 'home-counter', size: 'full', unit: prefs.unit, caption: rangeCaption(r), meta, srText, live: homeState === 'playing' })}</div>
         ${emptyNotice}
-        <div data-source-wrap>${sourceStrip(bundle.bySource)}</div>
+        <div data-source-wrap>${sourceStrip(bundle.bySource, prefs)}</div>
         <div data-bars-wrap>${dayBars(bundle.buckets, r, prefs, NOW)}</div>
         ${npHtml}
       </div>
@@ -394,10 +432,28 @@ function renderHome() {
   let baseMs = getRangeBundle(currentRange).ms;
   if (!sessionStorage.getItem('dhm_rolled') && !isEmpty) {
     sessionStorage.setItem('dhm_rolled', '1');
-    rollTo(counterEl(), baseMs, { fromZero: true });
+    rollTo(counterEl(), baseMs, { fromZero: true, unit: prefs.unit });
   }
 
   const wireHomeInteractive = () => {
+    const refreshRangeLists = (range) => {
+      const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(range);
+      for (const kind of ['tracks', 'artists', 'albums']) {
+        const panel = document.querySelector(`[data-top-panel="${kind}"]`);
+        const wasExpanded = panel.querySelector('[data-toggle-50]')?.dataset.expanded === 'true';
+        panel.innerHTML = rankedList(lists[kind], kind, prefs);
+        if (wasExpanded) {
+          const btn = panel.querySelector('[data-toggle-50]');
+          if (btn) {
+            for (const row of panel.querySelectorAll('[data-rank-row]')) row.hidden = false;
+            btn.dataset.expanded = 'true';
+            btn.textContent = 'Show 10';
+          }
+        }
+      }
+      wireShow50();
+    };
+
     wireSegmented(document.querySelector('[data-seg="range"]'), (btn) => {
       const nextRange = btn.dataset.range;
       if (!nextRange || nextRange === currentRange) return;
@@ -415,9 +471,13 @@ function renderHome() {
       if (metaEl) {
         metaEl.textContent = isEmpty ? '' : `${formatCount(bundle.streams, prefs)} streams, ${formatCount(bundle.shortPlays, prefs)} short plays`;
       }
-      rollTo(cEl, bundle.ms, { durationMs: 720, srText: `${formatDhm(bundle.ms)} ${rangeCaption(nextRange).toLowerCase()}` });
+      rollTo(cEl, bundle.ms, {
+        unit: prefs.unit,
+        durationMs: 720,
+        srText: formatSrDuration(bundle.ms, prefs.unit, rangeCaption(nextRange).toLowerCase()),
+      });
 
-      document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource);
+      document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource, prefs);
       const barsWrap = document.querySelector('[data-bars-wrap]');
       barsWrap.innerHTML = dayBars(bundle.buckets, nextRange, prefs, NOW);
       // Animate bars growing from baseline
@@ -430,13 +490,20 @@ function renderHome() {
         }
       });
       wireBars();
+      refreshRangeLists(nextRange);
+    });
 
-      const lists = isEmpty ? { tracks: [], artists: [], albums: [] } : getTopLists(nextRange);
-      for (const kind of ['tracks', 'artists', 'albums']) {
-        const panel = document.querySelector(`[data-top-panel="${kind}"]`);
-        panel.innerHTML = rankedList(lists[kind], kind, prefs);
-      }
-      wireShow50();
+    wireUnitSwitch(prefs, (unit) => {
+      const bundle = getRangeBundle(currentRange);
+      rollTo(counterEl(), baseMs, {
+        unit,
+        durationMs: 480,
+        srText: formatSrDuration(baseMs, unit, rangeCaption(currentRange).toLowerCase()),
+      });
+      document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(bundle.bySource, prefs);
+      document.querySelector('[data-bars-wrap]').innerHTML = dayBars(bundle.buckets, currentRange, prefs, NOW);
+      wireBars();
+      refreshRangeLists(currentRange);
     });
 
     wireSegmented(document.querySelector('[data-seg="top"]'), (btn) => {
@@ -470,11 +537,11 @@ function renderHome() {
         '[data-bar-idx]',
         (item) => {
           const ms = Number(item.dataset.ms || 0);
-          readout.textContent = `${item.dataset.label}   ${formatDhm(ms)}`;
-          rollTo(counterEl(), ms, { instant: true });
+          readout.textContent = `${item.dataset.label}   ${formatDhm(ms, prefs.unit, prefs.locale)}`;
+          rollTo(counterEl(), ms, { instant: true, unit: prefs.unit });
         },
         () => {
-          rollTo(counterEl(), baseMs, { durationMs: 480 });
+          rollTo(counterEl(), baseMs, { durationMs: 480, unit: prefs.unit });
         },
       );
     };
@@ -541,7 +608,7 @@ function renderHome() {
     location.href = url.toString();
   });
   document.querySelector('[data-proto-roll]')?.addEventListener('click', () => {
-    rollTo(counterEl(), baseMs, { fromZero: true });
+    rollTo(counterEl(), baseMs, { fromZero: true, unit: prefs.unit });
   });
 }
 
@@ -556,8 +623,8 @@ function renderTrack() {
       <h1 class="${titleCls}">${escapeHtml(data.trackName)}</h1>
       <div class="secondary-text"><a href="${artistUrl(data.artistName)}">${escapeHtml(data.artistName)}</a></div>
       <div class="meta-text"><a href="${albumUrl(data.artistName, data.albumName)}">${escapeHtml(data.albumName)}</a></div>
-      ${counter(data.summary.ms, { size: 'compact', srText: `${formatDhm(data.summary.ms)} all time for ${data.trackName}` })}
-      ${sourceStrip(data.summary.bySource)}
+      ${counter(data.summary.ms, { id: 'track-counter', size: 'compact', unit: prefs.unit, srText: formatSrDuration(data.summary.ms, prefs.unit, `all time for ${data.trackName}`) })}
+      <div data-source-wrap>${sourceStrip(data.summary.bySource, prefs)}</div>
       ${statsRow([
         { label: 'Streams', value: formatCount(data.summary.streams, prefs) },
         { label: 'Short plays', value: formatCount(data.summary.shortPlays, prefs) },
@@ -588,6 +655,14 @@ function renderTrack() {
   });
 
   wireSourceSheet();
+  wireUnitSwitch(prefs, (unit) => {
+    rollTo(document.getElementById('track-counter'), data.summary.ms, {
+      unit,
+      durationMs: 480,
+      srText: formatSrDuration(data.summary.ms, unit, `all time for ${data.trackName}`),
+    });
+    document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(data.summary.bySource, prefs);
+  });
   const rug = document.querySelector('[data-rug]');
   const rugReadout = document.querySelector('[data-rug-readout]');
   if (rug && rugReadout) {
@@ -638,8 +713,8 @@ function renderArtist() {
     <div class="rail">
       <h1 class="${titleCls}">${escapeHtml(data.artistName)}</h1>
       <div class="meta-text">Counts plays where ${escapeHtml(data.artistName)} is the main artist</div>
-      ${counter(data.summary.ms, { size: 'compact', srText: `${formatDhm(data.summary.ms)} all time for ${data.artistName}` })}
-      ${sourceStrip(data.summary.bySource)}
+      ${counter(data.summary.ms, { id: 'artist-counter', size: 'compact', unit: prefs.unit, srText: formatSrDuration(data.summary.ms, prefs.unit, `all time for ${data.artistName}`) })}
+      <div data-source-wrap>${sourceStrip(data.summary.bySource, prefs)}</div>
       ${statsRow([
         { label: 'Streams', value: formatCount(data.summary.streams, prefs) },
         { label: 'Short plays', value: formatCount(data.summary.shortPlays, prefs) },
@@ -648,25 +723,25 @@ function renderArtist() {
       ])}
     </div>
     <div class="content">
-      <div class="top-tiles">
+      <div class="top-tiles" data-top-tiles>
         <a href="${trackUrl(data.topSong.key)}" class="card top-tile">
           <span class="meta-text">Top song</span>
           <span class="top-tile-name">${escapeHtml(data.topSong.name)}</span>
-          <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topSong.ms))}</span>
+          <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topSong.ms, prefs.unit, prefs.locale))}</span>
         </a>
         <a href="${albumUrl(data.artistName, data.topAlbum.albumName)}" class="card top-tile">
           <span class="meta-text">Top album</span>
           <span class="top-tile-name">${escapeHtml(data.topAlbum.name)}</span>
-          <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topAlbum.ms))}</span>
+          <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topAlbum.ms, prefs.unit, prefs.locale))}</span>
         </a>
       </div>
       <section class="section" aria-labelledby="songs-heading">
         <h2 id="songs-heading" class="section-title">Songs</h2>
-        ${rankedList(data.songs, 'tracks', prefs)}
+        <div data-artist-songs>${rankedList(data.songs, 'tracks', prefs)}</div>
       </section>
       <section class="section" aria-labelledby="albums-heading">
         <h2 id="albums-heading" class="section-title">Albums</h2>
-        ${rankedList(data.albums, 'albums', prefs)}
+        <div data-artist-albums>${rankedList(data.albums, 'albums', prefs)}</div>
       </section>
     </div>
   </div>`;
@@ -682,6 +757,19 @@ function renderArtist() {
     body,
   });
   wireSourceSheet();
+  wireUnitSwitch(prefs, (unit) => {
+    rollTo(document.getElementById('artist-counter'), data.summary.ms, {
+      unit,
+      durationMs: 480,
+      srText: formatSrDuration(data.summary.ms, unit, `all time for ${data.artistName}`),
+    });
+    document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(data.summary.bySource, prefs);
+    const vals = document.querySelectorAll('[data-top-tiles] .top-tile-val');
+    if (vals[0]) vals[0].textContent = formatDhm(data.topSong.ms, unit, prefs.locale);
+    if (vals[1]) vals[1].textContent = formatDhm(data.topAlbum.ms, unit, prefs.locale);
+    document.querySelector('[data-artist-songs]').innerHTML = rankedList(data.songs, 'tracks', prefs);
+    document.querySelector('[data-artist-albums]').innerHTML = rankedList(data.albums, 'albums', prefs);
+  });
   renderPrototypeBar();
 }
 
@@ -694,8 +782,8 @@ function renderAlbum() {
     <div class="rail">
       <h1 class="${titleCls}">${escapeHtml(data.albumName)}</h1>
       <div class="secondary-text"><a href="${artistUrl(data.artistName)}">${escapeHtml(data.artistName)}</a></div>
-      ${counter(data.summary.ms, { size: 'compact', srText: `${formatDhm(data.summary.ms)} all time for ${data.albumName}` })}
-      ${sourceStrip(data.summary.bySource)}
+      ${counter(data.summary.ms, { id: 'album-counter', size: 'compact', unit: prefs.unit, srText: formatSrDuration(data.summary.ms, prefs.unit, `all time for ${data.albumName}`) })}
+      <div data-source-wrap>${sourceStrip(data.summary.bySource, prefs)}</div>
       ${statsRow([
         { label: 'Streams', value: formatCount(data.summary.streams, prefs) },
         { label: 'Short plays', value: formatCount(data.summary.shortPlays, prefs) },
@@ -704,14 +792,14 @@ function renderAlbum() {
       ])}
     </div>
     <div class="content">
-      <a href="${trackUrl(data.topSong.key)}" class="card top-tile">
+      <a href="${trackUrl(data.topSong.key)}" class="card top-tile" data-top-tile>
         <span class="meta-text">Top song</span>
         <span class="top-tile-name">${escapeHtml(data.topSong.name)}</span>
-        <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topSong.ms))}</span>
+        <span class="top-tile-val tnum">${escapeHtml(formatDhm(data.topSong.ms, prefs.unit, prefs.locale))}</span>
       </a>
       <section class="section" aria-labelledby="songs-heading">
         <h2 id="songs-heading" class="section-title">Songs</h2>
-        ${rankedList(data.songs, 'tracks', prefs)}
+        <div data-album-songs>${rankedList(data.songs, 'tracks', prefs)}</div>
       </section>
     </div>
   </div>`;
@@ -727,6 +815,17 @@ function renderAlbum() {
     body,
   });
   wireSourceSheet();
+  wireUnitSwitch(prefs, (unit) => {
+    rollTo(document.getElementById('album-counter'), data.summary.ms, {
+      unit,
+      durationMs: 480,
+      srText: formatSrDuration(data.summary.ms, unit, `all time for ${data.albumName}`),
+    });
+    document.querySelector('[data-source-wrap]').innerHTML = sourceStrip(data.summary.bySource, prefs);
+    const val = document.querySelector('[data-top-tile] .top-tile-val');
+    if (val) val.textContent = formatDhm(data.topSong.ms, unit, prefs.locale);
+    document.querySelector('[data-album-songs]').innerHTML = rankedList(data.songs, 'tracks', prefs);
+  });
   renderPrototypeBar();
 }
 
@@ -747,8 +846,8 @@ function renderAccuracy() {
           <span class="tnum ${pctCls}">${escapeHtml(formatPct(pct))}</span>
         </div>
         <div class="row-item-metrics tnum">
-          <span>Export ${escapeHtml(formatDhm(d.exportMs))}</span>
-          <span>Tracked ${escapeHtml(formatDhm(d.trackedMs))}</span>
+          <span>Export ${escapeHtml(formatDhm(d.exportMs, prefs.unit, prefs.locale))}</span>
+          <span>Tracked ${escapeHtml(formatDhm(d.trackedMs, prefs.unit, prefs.locale))}</span>
         </div>
       </div>`;
     }).join('');
@@ -769,8 +868,8 @@ function renderAccuracy() {
       right = `<span class="meta-text tnum">Logged ${escapeHtml(formatDate(ex.startedAt, prefs, NOW))}</span>`;
       metrics = `<div class="row-item-metrics tnum">
         <span>${escapeHtml(formatTime(ex.startedAt, prefs))}–${escapeHtml(formatTime(ex.stoppedAt, prefs))}</span>
-        <span>Tracked ${escapeHtml(formatDhm(ex.trackedMs))}</span>
-        <span>Export ${escapeHtml(formatDhm(ex.exportMs))}</span>
+        <span>Tracked ${escapeHtml(formatDhm(ex.trackedMs, prefs.unit, prefs.locale))}</span>
+        <span>Export ${escapeHtml(formatDhm(ex.exportMs, prefs.unit, prefs.locale))}</span>
         <span class="${pctCls}">${escapeHtml(formatPct(ex.diffPct))}</span>
       </div>`;
     }
@@ -803,7 +902,7 @@ function renderAccuracy() {
         <section class="section">
           <h1 class="page-title">Accuracy</h1>
           <div class="meta-text">Latest export: imported ${escapeHtml(formatFullDate(ACCURACY_DATA.importedAt, prefs))}</div>
-          ${driftMeter(ACCURACY_DATA)}
+          ${driftMeter(ACCURACY_DATA, prefs)}
         </section>
         <section class="section" aria-labelledby="byday-heading">
           <h2 id="byday-heading" class="section-title">By day</h2>
@@ -979,6 +1078,12 @@ function renderData() {
             ${[['locale', 'Locale'], ['24', '24-hour'], ['12', '12-hour']].map(([c, lbl]) => `<button type="button" class="btn ${prefs.clock === c ? 'btn-primary' : 'btn-secondary'}" data-set-clock="${c}">${lbl}</button>`).join('')}
           </div>
         </div>
+        <div class="kv-row">
+          <span>Units</span>
+          <div class="radio-group" role="radiogroup" aria-label="Units">
+            ${[['dhm', 'd h m'], ['hm', 'h m'], ['m', 'm']].map(([u, lbl]) => `<button type="button" class="btn ${prefs.unit === u ? 'btn-primary' : 'btn-secondary'}" data-set-unit="${u}">${lbl}</button>`).join('')}
+          </div>
+        </div>
       </div>
     </section>
   </div>`;
@@ -1055,11 +1160,11 @@ function renderData() {
   const showDone = () => {
     flow.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px;">
       <div class="drop-title tnum">Imported ${formatCount(prev.newPlays, prefs)} plays</div>
-      ${counter(prev.allTimeBeforeMs, { id: 'import-done-counter', size: 'compact', caption: 'All time', srText: `${formatDhm(prev.allTimeAfterMs)} all time` })}
+      ${counter(prev.allTimeBeforeMs, { id: 'import-done-counter', size: 'compact', unit: prefs.unit, showUnitSwitch: false, caption: 'All time', srText: formatSrDuration(prev.allTimeAfterMs, prefs.unit, 'all time') })}
       <div><a href="accuracy.html" class="btn-quiet">See accuracy</a></div>
     </div>`;
     const el = document.getElementById('import-done-counter');
-    requestAnimationFrame(() => rollTo(el, prev.allTimeAfterMs, { durationMs: 720 }));
+    requestAnimationFrame(() => rollTo(el, prev.allTimeAfterMs, { unit: prefs.unit, durationMs: 720 }));
   };
 
   const handleFiles = (files) => {
@@ -1110,6 +1215,13 @@ function renderData() {
   document.querySelectorAll('[data-set-clock]').forEach((btn) => {
     btn.addEventListener('click', () => {
       localStorage.setItem('dhm_clock', btn.dataset.setClock);
+      location.reload();
+    });
+  });
+
+  document.querySelectorAll('[data-set-unit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      localStorage.setItem('dhm_unit', btn.dataset.setUnit);
       location.reload();
     });
   });

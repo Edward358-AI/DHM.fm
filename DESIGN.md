@@ -227,6 +227,7 @@ A recessed housing of digit drums reading `days`, `hours`, `minutes`.
 ```
 
 - Days use at least 3 drums (a 4th appears past 999). Hours and minutes always 2. Leading zeros use `--drum-unlit`, like an odometer's unlit wheels, so the layout never shifts between ranges.
+- **Unit views:** a quiet 3-option control beside the counter caption (and in Data → Display) switches totals across the app between `d h m` (default: 3+ day drums, 2 hour, 2 minute), `h m` (4+ hour drums, 2 minute), and `m` (6+ minute drums with a thousands gap), persisted across pages.
 - Unit letters `d`, `h`, `m` sit at the digit baseline, Barlow 500, 16px, `--text-3`.
 - Each drum: a vertical strip of 0–9 inside an `overflow: hidden` window, moved with `translateY`. A top and bottom fade inside the window (same hue, darker) sells the cylinder.
 - While a play is being counted live, the minutes group's housing gets a 1px amber inner hairline. That's its only accent.
@@ -632,7 +633,7 @@ When rate limited: `Spotify asked DHM.fm to wait. Checking again at 14:06.` When
 
 **Rate limits**: summary line `12 rate limits in the last 7 days, longest wait 15 s`, then a table: Time, Endpoint, Reason (`Rate limit` or `Quota`), Wait. Last 100 rows.
 
-**Display**: Theme (`System`, `Dark`, `Light`), Clock (`Locale`, `24-hour`, `12-hour`).
+**Display**: Theme (`System`, `Dark`, `Light`), Clock (`Locale`, `24-hour`, `12-hour`), Units (`d h m`, `h m`, `m`).
 
 ## Motion and interaction
 
@@ -689,7 +690,7 @@ Reduced motion: counter values crossfade (120ms), thumb jumps, bars swap, needle
 | One play's duration, track length, positions | `3:42` (m:ss) |
 | Contains estimated time | `≈` prefix: `≈4h 13m` |
 
-No padding zeros in text (`4h 3m`, not `4h 03m`); the counter pads because drums do. Once a larger unit shows, zero parts after it stay (`2d 0h 13m`, `4h 0m`) so the shape is consistent.
+No padding zeros in text (`4h 3m`, not `4h 03m`); the counter pads because drums do. Once a larger unit shows, zero parts after it stay (`2d 0h 13m`, `4h 0m`) so the shape is consistent. Totals follow the selected unit view (`d h m`: `2d 4h 13m`; `h m`: `52h 13m` or `3,943h 20m`; `m`: `3,133m` or `236,600m`), while single plays and track lengths always stay `m:ss`.
 
 **Numbers and dates**
 - `Intl.NumberFormat` and `Intl.DateTimeFormat` with the owner's locale. Thousands separators on every count (`2,431`).

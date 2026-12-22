@@ -623,6 +623,10 @@ input, select {
   color: var(--drum-unlit);
 }
 
+.drum--sep {
+  margin-right: 6px;
+}
+
 @media (max-width: 359px) {
   .counter-housing {
     gap: 5px;
@@ -641,6 +645,9 @@ input, select {
   }
   .counter--4d .drum {
     width: 23px;
+  }
+  .drum--sep {
+    margin-right: 4px;
   }
 }
 
@@ -661,6 +668,55 @@ input, select {
 
 .counter--compact .counter-unit {
   font-size: 13px;
+}
+
+.counter-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.unit-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.unit-switch-btn {
+  position: relative;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--text-3);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms var(--ease);
+}
+
+.unit-switch-btn:hover {
+  color: var(--text-2);
+}
+
+.unit-switch-btn[aria-checked="true"] {
+  color: var(--text-1);
+}
+
+.unit-switch-btn[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 9px;
+  height: 2px;
+  background: var(--amber);
 }
 
 .counter-caption {
