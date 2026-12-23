@@ -250,7 +250,7 @@ Directly under every counter.
 
 ### Range switch
 
-Segmented control: `Today`, `7 days`, `30 days`, `12 months`, `All time`, `Custom`. All rolling windows ending now, except Today (since local midnight) and Custom (inclusive local dates).
+Segmented control: `Today`, `7 days`, `30 days`, `12 months`, `All time`, `Custom`. Every range starts at local midnight and ends now: `7 days` and `30 days` count today as a day, `12 months` is this month and the 11 before it. That way each day bar holds exactly the time its label says. `Custom` runs from the start of the first date through the end of the last, both local.
 
 - Track `--ink-3`, thumb `--ink-1` with hairline (dark) or white with the small light shadow (light). Selected label `--text-1`, others `--text-2`.
 - The thumb slides and resizes to the new segment (200ms). Labels never move.
@@ -733,6 +733,6 @@ Out of phase 1, but the design leaves room so nothing has to move:
 
 ## Open questions
 
-- Range windows are rolling (`30 days` = the last 30 × 24 h). Calendar periods (`December`, `2026`) may read better for a personal log. Try rolling first.
+- Ranges are whole days and months, ending now. Picking a calendar period (`December`, `2026`) may read better for a personal log. Try these first.
 - Entity pages show all-time only. If a range is wanted there, reuse the same range switch.
 - Barlow's tabular figures need a visual check in the first build.

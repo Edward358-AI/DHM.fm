@@ -72,7 +72,7 @@ Hosted trackers can drift from Spotify's real numbers between imports (stats.fm 
 
 - Input: Spotify **Extended streaming history** (`Streaming_History_Audio_*.json`, or the zip). Reject the "Account data" package with a clear message.
 - Fields used: `ts`, `ms_played`, `spotify_track_uri`, track/artist/album names, `reason_start`, `reason_end`, `skipped`, `shuffle`, `offline`, `platform`.
-- Unique key: track ID + `ts`, so importing the same file twice adds nothing.
+- Unique key: track ID + `ts` + `ms_played`, so importing the same file twice adds nothing. Spotify writes these the same way in every export.
 - The export is the truth: for the time range an import covers, live and backstop plays in that range are replaced by the export's plays.
 - Each import is kept as a record (file, date, plays added, range covered).
 - **Speed:** importing makes no Spotify requests at all, because the export already contains song, artist and album names. Even 129,000 plays should load in seconds to a minute, all inside SQLite in one transaction.
