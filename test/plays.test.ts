@@ -139,6 +139,58 @@ test('sample after idle uses progress', () => {
   assert.equal(state.current?.startedAt, 18_000);
 });
 
+const blank = (at: number): Sample => ({ at, trackId: null });
+
+test('a blank answer mid-song does not split it', () => {
+  const { state, finished } = run([
+    t(0, 'x', 0, true), t(100_000, 'x', 100_000, true), blank(105_000), blank(110_000), t(115_000, 'x', 115_000, true),
+  ]);
+  // What was heard so far is saved at the first blank; the song then goes on as the same play.
+  assert.deepEqual(finished.map((p) => [p.startedAt, p.msPlayed]), [[0, 105_000]]);
+  assert.equal(state.current?.startedAt, 0);
+  assert.equal(state.current?.msPlayed, 115_000);
+  assert.equal(state.current?.endedAt, 115_000);
+});
+
+test('a song picked up where it stopped after a long break is one play', () => {
+  const { state } = run([
+    t(0, 'x', 0, true), t(100_000, 'x', 100_000, true), blank(105_000), blank(7_200_000), t(7_230_000, 'x', 112_000, true),
+  ]);
+  assert.equal(state.current?.startedAt, 0);
+  assert.equal(state.current?.msPlayed, 112_000);
+});
+
+test('going back a little while blank stays one play', () => {
+  const { state } = run([t(0, 'x', 0, true), t(100_000, 'x', 100_000, true), blank(105_000), blank(1_000_000), t(1_005_000, 'x', 80_000, true)]);
+  assert.equal(state.current?.startedAt, 0);
+  assert.equal(state.current?.msPlayed, 100_000);
+});
+
+test('a song started over after a blank answer is a new play', () => {
+  const soon = run([t(0, 'x', 0, true), t(100_000, 'x', 100_000, true), blank(105_000), t(110_000, 'x', 3_000, true)]);
+  assert.equal(soon.state.current?.startedAt, 107_000);
+  assert.equal(soon.state.current?.msPlayed, 3_000);
+  // Checks are 30 s apart after a while, so it can be well past 10 s when it is first seen.
+  const later = run([t(0, 'x', 0, true), t(100_000, 'x', 100_000, false), blank(105_000), blank(900_000), t(930_000, 'x', 25_000, true)]);
+  assert.equal(later.state.current?.startedAt, 905_000);
+  assert.equal(later.state.current?.msPlayed, 25_000);
+});
+
+test('a song on repeat that started over while blank is a new play', () => {
+  const { state, finished } = run([
+    t(0, 'x', 190_000, true), blank(5_000), blank(10_000), blank(15_000), blank(20_000), blank(25_000), t(30_000, 'x', 24_000, true),
+  ]);
+  assert.equal(finished.length, 1);
+  assert.equal(state.current?.startedAt, 25_000);
+  assert.equal(state.current?.msPlayed, 5_000);
+});
+
+test('a song played again after another one is a new play', () => {
+  const { state } = run([t(0, 'x', 0, true), t(50_000, 'x', 50_000, true), blank(55_000), t(60_000, 'y', 0, true), blank(65_000), t(70_000, 'x', 52_000, true)]);
+  assert.equal(state.current?.startedAt, 65_000);
+  assert.equal(state.current?.msPlayed, 5_000);
+});
+
 test('finish converts current play to live Play', () => {
   const { state } = run([t(1_000, 'x', 0, true), t(6_000, 'x', 5_000, true)]);
   const play = finish(state.current!);

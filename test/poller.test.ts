@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { insertPlay, openDb, type Play } from '../src/db.ts';
+import { insertPlay, openDb, setSetting, type Play } from '../src/db.ts';
 import { NotConnected, RateLimited, type RecentItem } from '../src/spotify.ts';
 import type { Sample, TrackSample } from '../src/tracker/plays.ts';
 import { backstop, Poller, type TrackerSource } from '../src/tracker/poller.ts';
@@ -223,6 +223,59 @@ test('an estimated play never overlaps the tracked play before it', () => {
   db.close();
 });
 
+function livePart(endedAt: number, msPlayed: number): Play {
+  return {
+    trackId: 'x', trackName: 'x', artistName: 'a', albumName: 'b', artistIds: null, trackMs: 200_000,
+    startedAt: endedAt - msPlayed, endedAt, msPlayed, source: 'live', estimated: false, seenUntil: endedAt,
+  };
+}
+
+test('a song finished after a break adds only the part not counted yet', () => {
+  const db = openDb(':memory:');
+  insertPlay(db, livePart(1_180_000, 180_000));
+  const items = [recent('x', 8_000_000), recent('w', 900_000)];
+  backstop(db, items, null);
+  assert.deepEqual(livePlays(db).at(-1), ['x', 1_000_000, 8_000_000, 200_000]);
+  assert.equal(livePlays(db).length, 2);
+  assert.equal(backstop(db, items, null), 0);
+  assert.equal(livePlays(db).length, 2);
+  db.close();
+});
+
+test('the part added after a break is no longer than the time it had', () => {
+  const db = openDb(':memory:');
+  insertPlay(db, livePart(1_050_000, 50_000));
+  backstop(db, [recent('x', 1_150_000)], null);
+  assert.deepEqual(livePlays(db), [['x', 1_000_000, 1_150_000, 150_000]]);
+  db.close();
+});
+
+test('a song left on pause and never finished adds nothing', () => {
+  const db = openDb(':memory:');
+  insertPlay(db, livePart(1_100_000, 100_000));
+  const items = [recent('x', 8_000_000)];
+  backstop(db, items, null);
+  backstop(db, items, null);
+  assert.deepEqual(livePlays(db), [['x', 1_000_000, 1_100_000, 100_000]]);
+  db.close();
+});
+
+test('a missed play after a short skip of the same song counts in full', () => {
+  const db = openDb(':memory:');
+  insertPlay(db, livePart(1_010_000, 10_000));
+  backstop(db, [recent('x', 8_000_000)], null);
+  assert.deepEqual(livePlays(db), [['x', 1_000_000, 1_010_000, 10_000], ['x', 7_800_000, 8_000_000, 200_000]]);
+  db.close();
+});
+
+test('a song Spotify lists twice is still two plays', () => {
+  const db = openDb(':memory:');
+  insertPlay(db, livePart(1_100_000, 100_000));
+  backstop(db, [recent('x', 8_000_000), recent('x', 1_101_000)], null);
+  assert.deepEqual(livePlays(db), [['x', 1_000_000, 1_100_000, 100_000], ['x', 7_800_000, 8_000_000, 200_000]]);
+  db.close();
+});
+
 test('backstop ignores the in-progress play', async () => {
   const db = openDb(':memory:');
   let now = 100_000;
@@ -356,6 +409,42 @@ test('after more than 5 minutes off, the song is saved as it was', async () => {
   const after = await pollerWith(db, [sample(315_001, 'x', 100_000)]);
   assert.deepEqual(livePlays(db), [['x', 0, 15_000, 15_000]]);
   assert.equal(after.status().current?.msPlayed, 0);
+  db.close();
+});
+
+test('a song with blank answers in it is stored once, and shows up while it is blank', async () => {
+  const db = openDb(':memory:');
+  const blank = (at: number): Sample => ({ at, trackId: null });
+  const poller = await pollerWith(db, [sample(0, 'x', 0), sample(15_000, 'x', 15_000), blank(20_000), blank(25_000)]);
+  assert.deepEqual(livePlays(db), [['x', 0, 20_000, 20_000]]);
+
+  // An update during the blank must not split it either.
+  await poller.stop();
+  await pollerWith(db, [blank(30_000), sample(35_000, 'x', 33_000), blank(40_000), sample(45_000, 'x', 43_000), sample(50_000, 'y', 0)]);
+  assert.deepEqual(livePlays(db), [['x', 0, 50_000, 48_000]]);
+  db.close();
+});
+
+test('logs when the position falls behind the clock while playing', async (ctx) => {
+  const log = ctx.mock.method(console, 'log', () => {});
+  const db = openDb(':memory:');
+  await pollerWith(db, [
+    sample(0, 'x', 50_000), sample(5_000, 'x', 55_000), sample(10_000, 'x', 55_000), sample(15_000, 'x', 55_000, false), sample(20_000, 'x', 55_000),
+  ]);
+  assert.deepEqual(log.mock.calls.map((c) => c.arguments), [['Position went from 55.0 s to 55.0 s in 5.0 s: Track x']]);
+  db.close();
+});
+
+test('the state saved by an older version still loads', async () => {
+  const db = openDb(':memory:');
+  const { artistIds, trackName, artistName, albumName, durationMs } = sample(0, 'x', 0);
+  const current = {
+    trackId: 'x', artistIds, trackName, artistName, albumName, durationMs,
+    startedAt: 0, endedAt: 15_000, lastAt: 15_000, lastProgressMs: 15_000, lastPlaying: true, msPlayed: 15_000,
+  };
+  setSetting(db, 'tracker_state', JSON.stringify({ current, lastAt: 15_000 }));
+  await pollerWith(db, [{ at: 20_000, trackId: null }, sample(25_000, 'x', 25_000), sample(30_000, 'y', 0)]);
+  assert.deepEqual(livePlays(db), [['x', 0, 30_000, 30_000]]);
   db.close();
 });
 

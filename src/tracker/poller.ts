@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { deleteSetting, getSetting, insertPlay, setSetting, type Play } from '../db.ts';
 import { NotConnected, RateLimited, type RecentItem, type SpotifyClient } from '../spotify.ts';
-import { CROSSFADE_MS, finish, step, type Current, type TrackerState } from './plays.ts';
+import { CROSSFADE_MS, finish, step, type Current, type Sample, type TrackerState } from './plays.ts';
 
 const POLL_ACTIVE_MS = 5_000;
 const POLL_IDLE_MS = 30_000;
@@ -25,6 +25,30 @@ export type TrackerStatus = {
   lastPollAt: number | null;
 };
 
+type Previous = {
+  id: number;
+  source: Play['source'];
+  track_id: string;
+  ms_played: number;
+  ended_at: number;
+};
+
+/** Spotify lists a song when it ends, so a tracked part with no entry of its own ended with this one. */
+function isSamePlay(previous: Previous, item: RecentItem, items: RecentItem[]): boolean {
+  return (
+    previous.source === 'live' &&
+    previous.track_id === item.trackId &&
+    previous.ms_played >= MIN_LISTED_MS &&
+    previous.ms_played < item.durationMs &&
+    !items.some(
+      (o) =>
+        o.trackId === item.trackId &&
+        o.playedAt >= previous.ended_at - CROSSFADE_MS &&
+        o.playedAt < item.playedAt,
+    )
+  );
+}
+
 export function backstop(
   db: DatabaseSync,
   items: RecentItem[],
@@ -40,7 +64,11 @@ export function backstop(
      LIMIT 1`,
   );
   const previousStmt = db.prepare(
-    'SELECT ended_at FROM plays WHERE superseded_by IS NULL AND ended_at < ? ORDER BY ended_at DESC LIMIT 1',
+    `SELECT id, source, track_id, ms_played, ended_at FROM plays
+     WHERE superseded_by IS NULL AND ended_at < ? ORDER BY ended_at DESC LIMIT 1`,
+  );
+  const finishStmt = db.prepare(
+    'UPDATE plays SET ms_played = ms_played + ?, ended_at = ?, seen_until = ? WHERE id = ?',
   );
   let added = 0;
   // Oldest first, so the play before each one is already stored.
@@ -51,8 +79,15 @@ export function backstop(
     if (matchStmt.get({ id: item.trackId, playedAt: item.playedAt, fade: CROSSFADE_MS, window: BACKSTOP_WINDOW_MS })) {
       continue;
     }
-    const previousEnd = previousStmt.get(item.playedAt)?.ended_at;
-    const free = previousEnd == null ? Infinity : item.playedAt - Number(previousEnd);
+    const previous = previousStmt.get(item.playedAt) as Previous | undefined;
+    const free = previous ? item.playedAt - previous.ended_at : Infinity;
+    if (previous && isSamePlay(previous, item, items)) {
+      const left = item.durationMs - previous.ms_played;
+      // Checks are at most 30 s apart, so a longer part was only missed if the song played straight on.
+      const unseen = left <= POLL_IDLE_MS + POLL_ACTIVE_MS || free <= left + CROSSFADE_MS ? Math.min(left, free) : 0;
+      finishStmt.run(unseen, unseen > 0 ? item.playedAt : previous.ended_at, item.playedAt, previous.id);
+      continue;
+    }
     const msPlayed =
       item.durationMs - free <= CROSSFADE_MS
         ? item.durationMs
@@ -74,6 +109,15 @@ export function backstop(
     added++;
   }
   return added;
+}
+
+/** Time counts by the clock, so a rewind or a stuck position makes a play longer than its song. This tells them apart. */
+function logSlowPosition(c: Current | null, s: Sample): void {
+  if (!c?.lastPlaying || s.trackId !== c.trackId || !s.isPlaying) return;
+  const passed = s.at - c.lastAt;
+  if (s.progressMs - c.lastProgressMs >= passed - 3_000) return;
+  const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  console.log(`Position went from ${sec(c.lastProgressMs)} to ${sec(s.progressMs)} in ${sec(passed)}: ${c.trackName}`);
 }
 
 export class Poller {
@@ -155,7 +199,15 @@ export class Poller {
   }
 
   private savePlay(play: Play): void {
-    if (play.msPlayed > 0) insertPlay(this.db, play);
+    if (play.msPlayed <= 0) return;
+    // A song that went on after a blank answer keeps its start, so it takes over the part already stored.
+    const { changes } = this.db
+      .prepare(
+        `UPDATE plays SET ended_at = ?, ms_played = ?, seen_until = ?
+         WHERE source = 'live' AND superseded_by IS NULL AND track_id = ? AND started_at = ?`,
+      )
+      .run(play.endedAt, play.msPlayed, play.seenUntil, play.trackId, play.startedAt);
+    if (changes === 0) insertPlay(this.db, play);
   }
 
   private async poll(): Promise<number> {
@@ -170,6 +222,7 @@ export class Poller {
         const sample = await this.source.currentlyPlaying();
         this.lastPollAt = t;
         this.liveRetryAt = null;
+        logSlowPosition(this.trackerState.current, sample);
         const next = step(this.trackerState, sample);
         this.trackerState = next.state;
         for (const play of next.finished) this.savePlay(play);
