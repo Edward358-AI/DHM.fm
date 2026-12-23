@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { insertPlay, openDb, setSetting, type Play } from '../src/db.ts';
 import { NotConnected, RateLimited, type RecentItem } from '../src/spotify.ts';
@@ -433,6 +433,50 @@ test('logs when the position falls behind the clock while playing', async (ctx) 
   ]);
   assert.deepEqual(log.mock.calls.map((c) => c.arguments), [['Position went from 55.0 s to 55.0 s in 5.0 s: Track x']]);
   db.close();
+});
+
+/** Runs one check per answer, the last at 300 s, when Spotify's list has x ending at `playedAt`. Returns the log. */
+async function missedLog(ctx: TestContext, answers: Array<[number, Sample | Error]>, playedAt: number): Promise<unknown[]> {
+  const log = ctx.mock.method(console, 'log', () => {});
+  ctx.mock.method(console, 'error', () => {});
+  const db = openDb(':memory:');
+  let now = 0;
+  let answer: Sample | Error;
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    async recentlyPlayed() {
+      return now >= 300_000 ? [recent('x', playedAt)] : [];
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  for ([now, answer] of answers) await poller.runOnce();
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM plays WHERE source = 'backstop'").get()?.n, 1);
+  db.close();
+  return log.mock.calls.map((c) => c.arguments[0]);
+}
+
+test('logs what Spotify answered during a song live tracking missed', async (ctx) => {
+  const blank = (at: number): [number, Sample] => [at, { at, trackId: null }];
+  const lines = await missedLog(
+    ctx,
+    [blank(0), blank(100_000), [130_000, new Error('returned 502')], blank(160_000), [190_000, sample(190_000, 'y', 0, false)], blank(300_000)],
+    290_000,
+  );
+  assert.deepEqual(lines, [
+    "Missed live: Track x, ended 1970-01-01T00:04:50.000Z. Spotify's answers: nothing playing (2x), returned 502 (1x), paused on Track y (1x)",
+  ]);
+});
+
+test('logs a missed song that had no checks at all', async (ctx) => {
+  const lines = await missedLog(ctx, [[0, { at: 0, trackId: null }], [300_000, { at: 300_000, trackId: null }]], 290_000);
+  assert.deepEqual(lines, ["Missed live: Track x, ended 1970-01-01T00:04:50.000Z. Spotify's answers: none"]);
+});
+
+test('does not log songs from before the tracker started', async (ctx) => {
+  assert.deepEqual(await missedLog(ctx, [[300_000, { at: 300_000, trackId: null }]], 290_000), []);
 });
 
 test('the state saved by an older version still loads', async () => {

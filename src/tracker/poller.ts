@@ -12,6 +12,8 @@ const BACKSTOP_WINDOW_MS = 60_000;
 const MIN_LISTED_MS = 30_000;
 // Longer than an update or a reboot takes. After that, too much could have played to call it one play.
 const RESUME_MS = 300_000;
+// A missed song is found minutes after it ends, or once the same song playing again is over.
+const ANSWERS_KEPT_MS = 3_600_000;
 // Holds a TrackerState as JSON. If that type changes, handle the old shape here: updates are when this is read.
 const STATE_KEY = 'tracker_state';
 
@@ -24,6 +26,8 @@ export type TrackerStatus = {
   current: Current | null;
   lastPollAt: number | null;
 };
+
+type Answer = { at: number; said: string };
 
 type Previous = {
   id: number;
@@ -49,10 +53,21 @@ function isSamePlay(previous: Previous, item: RecentItem, items: RecentItem[]): 
   );
 }
 
+/** Spotify's answers are the only way to tell why live tracking missed a song. */
+function logMissed(item: RecentItem, startedAt: number, answers: Answer[]): void {
+  const before = answers.filter((a) => a.at <= item.playedAt);
+  if (before.length === 0) return;
+  const counts = new Map<string, number>();
+  for (const { at, said } of before) if (at >= startedAt) counts.set(said, (counts.get(said) ?? 0) + 1);
+  const list = [...counts].map(([said, n]) => `${said} (${n}x)`).join(', ') || 'none';
+  console.log(`Missed live: ${item.trackName}, ended ${new Date(item.playedAt).toISOString()}. Spotify's answers: ${list}`);
+}
+
 export function backstop(
   db: DatabaseSync,
   items: RecentItem[],
   current: Current | null,
+  answers: Answer[] = [],
 ): number {
   // played_at is when a play ended. On repeat, the previous play ends as this one starts, so a match must be nearer the end.
   const matchStmt = db.prepare(
@@ -106,6 +121,7 @@ export function backstop(
       estimated: true,
       seenUntil: null,
     });
+    logMissed(item, item.playedAt - msPlayed, answers);
     added++;
   }
   return added;
@@ -132,6 +148,7 @@ export class Poller {
   private liveRetryAt: number | null = null;
   private nextBackstopAt = 0;
   private idleSince: number | null = null;
+  private answers: Answer[] = [];
   private running = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<number> | null = null;
@@ -210,6 +227,11 @@ export class Poller {
     if (changes === 0) insertPlay(this.db, play);
   }
 
+  private keepAnswer(at: number, said: string): void {
+    this.answers = this.answers.filter((a) => a.at > at - ANSWERS_KEPT_MS);
+    this.answers.push({ at, said });
+  }
+
   private async poll(): Promise<number> {
     const t = this.now();
     let liveDelay = POLL_IDLE_MS;
@@ -220,6 +242,10 @@ export class Poller {
     } else {
       try {
         const sample = await this.source.currentlyPlaying();
+        this.keepAnswer(
+          t,
+          sample.trackId === null ? 'nothing playing' : `${sample.isPlaying ? 'playing' : 'paused on'} ${sample.trackName}`,
+        );
         this.lastPollAt = t;
         this.liveRetryAt = null;
         logSlowPosition(this.trackerState.current, sample);
@@ -238,6 +264,7 @@ export class Poller {
           liveDelay = t - this.idleSince >= IDLE_THRESHOLD_MS ? POLL_IDLE_MS : POLL_ACTIVE_MS;
         }
       } catch (err) {
+        this.keepAnswer(t, err instanceof Error ? err.message : String(err));
         if (err instanceof RateLimited) {
           const waitMs = err.retryAfterS * 1000;
           this.state = 'rate-limited';
@@ -269,7 +296,7 @@ export class Poller {
     if (!skipBackstop && t >= this.nextBackstopAt) {
       try {
         const recent = await this.source.recentlyPlayed();
-        backstop(this.db, recent, this.trackerState.current);
+        backstop(this.db, recent, this.trackerState.current, this.answers);
         this.nextBackstopAt = t + BACKSTOP_INTERVAL_MS;
       } catch (err) {
         if (err instanceof RateLimited) {
