@@ -1,8 +1,14 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import type { Current } from './tracker/plays.ts';
 
 export type Range = 'today' | '7d' | '30d' | '12m' | 'all';
 
 export const RANGES: Range[] = ['today', '7d', '30d', '12m', 'all'];
+
+/** Whole local days, first through last. Both are local midnights. */
+export type DateRange = { from: number; to: number };
+
+export type BucketUnit = 'hour' | 'day' | 'month' | 'year';
 
 export type SourceMs = { live: number; estimated: number; import: number };
 
@@ -58,6 +64,30 @@ export function rangeStart(range: Range, now: number): number {
   return 0;
 }
 
+/** First and last millisecond of a range. No range goes past `now`. */
+function bounds(range: Range | DateRange, now: number): [number, number] {
+  if (typeof range === 'string') return [rangeStart(range, now), now];
+  return [range.from, Math.min(addDays(range.to, 1) - 1, now)];
+}
+
+/** By calendar date, so days with a clock change still count as one. */
+function addDays(midnight: number, days: number): number {
+  const d = new Date(midnight);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+}
+
+const daysIn = (r: DateRange) => Math.round((r.to - r.from) / 86_400_000) + 1;
+
+/** What one bar of `buckets` stands for. */
+export function bucketUnit(range: Range | DateRange): BucketUnit {
+  if (range === 'today') return 'hour';
+  if (range === '7d' || range === '30d') return 'day';
+  if (range === '12m') return 'month';
+  if (range === 'all') return 'year';
+  const days = daysIn(range);
+  return days === 1 ? 'hour' : days <= 90 ? 'day' : 'month';
+}
+
 function querySummary(
   db: DatabaseSync,
   where: string,
@@ -102,13 +132,53 @@ function querySummary(
 
 export function totals(
   db: DatabaseSync,
-  range: Range,
+  range: Range | DateRange,
   now: number,
 ): Summary & { tracks: number } {
-  return querySummary(db, 'ended_at BETWEEN ? AND ?', [rangeStart(range, now), now]);
+  return querySummary(db, 'ended_at BETWEEN ? AND ?', bounds(range, now));
 }
 
-function buildBuckets(db: DatabaseSync, range: Range, now: number): Bucket[] {
+/** Time per whole local day, given each day's midnight. */
+export function dayTotals(db: DatabaseSync, midnights: number[]): number[] {
+  const sum = db.prepare(
+    'SELECT COALESCE(SUM(ms_played), 0) AS ms FROM plays WHERE superseded_by IS NULL AND ended_at BETWEEN ? AND ?',
+  );
+  return midnights.map((start) => (sum.get(start, addDays(start, 1) - 1) as { ms: number }).ms);
+}
+
+/**
+ * Time counted for the song playing now that no total has yet. Part of it can be saved already:
+ * a "nothing playing" answer mid-song saves the play, and the same play then goes on.
+ */
+export function pendingMs(db: DatabaseSync, current: Current | null): number {
+  if (current === null) return 0;
+  const saved = db
+    .prepare(
+      `SELECT ms_played AS ms FROM plays
+       WHERE source = 'live' AND superseded_by IS NULL AND track_id = ? AND started_at = ?`,
+    )
+    .get(current.trackId, current.startedAt) as { ms: number } | undefined;
+  return Math.max(0, current.msPlayed - (saved?.ms ?? 0));
+}
+
+function customBuckets(range: DateRange): Bucket[] {
+  const d = new Date(range.from);
+  const unit = bucketUnit(range);
+  const at = (i: number): number => {
+    if (unit === 'hour') return new Date(d.getFullYear(), d.getMonth(), d.getDate(), i).getTime();
+    if (unit === 'day') return addDays(range.from, i);
+    return new Date(d.getFullYear(), d.getMonth() + i, 1).getTime();
+  };
+  const end = addDays(range.to, 1);
+  const out: Bucket[] = [];
+  for (let i = 0; at(i) < end; i++) {
+    out.push({ start: Math.max(at(i), range.from), end: Math.min(at(i + 1), end) - 1, ms: 0 });
+  }
+  return out;
+}
+
+function buildBuckets(db: DatabaseSync, range: Range | DateRange, now: number): Bucket[] {
+  if (typeof range !== 'string') return customBuckets(range);
   const d = new Date(now);
   const year = d.getFullYear();
   const month = d.getMonth();
@@ -156,14 +226,13 @@ function buildBuckets(db: DatabaseSync, range: Range, now: number): Bucket[] {
   return out;
 }
 
-export function buckets(db: DatabaseSync, range: Range, now: number): Bucket[] {
+export function buckets(db: DatabaseSync, range: Range | DateRange, now: number): Bucket[] {
   const list = buildBuckets(db, range, now);
-  const start = rangeStart(range, now);
   const rows = db
     .prepare(
       'SELECT ended_at, ms_played FROM plays WHERE superseded_by IS NULL AND ended_at BETWEEN ? AND ?',
     )
-    .all(start, now) as Array<{ ended_at: number; ms_played: number }>;
+    .all(...bounds(range, now)) as Array<{ ended_at: number; ms_played: number }>;
 
   for (const r of rows) {
     let lo = 0;
@@ -241,12 +310,12 @@ function queryTopTracks(
   return rows.map(mapTopRow);
 }
 
-export function topTracks(db: DatabaseSync, range: Range, now: number, limit = 50): TopRow[] {
-  return queryTopTracks(db, 'ended_at BETWEEN ? AND ?', [rangeStart(range, now), now], limit);
+export function topTracks(db: DatabaseSync, range: Range | DateRange, now: number, limit = 50): TopRow[] {
+  return queryTopTracks(db, 'ended_at BETWEEN ? AND ?', bounds(range, now), limit);
 }
 
-export function topArtists(db: DatabaseSync, range: Range, now: number, limit = 50): TopRow[] {
-  const start = rangeStart(range, now);
+export function topArtists(db: DatabaseSync, range: Range | DateRange, now: number, limit = 50): TopRow[] {
+  const [start, end] = bounds(range, now);
   const rows = db
     .prepare(
       `WITH song_totals AS (
@@ -285,7 +354,7 @@ export function topArtists(db: DatabaseSync, range: Range, now: number, limit = 
        ORDER BY ms DESC, streams DESC, name ASC
        LIMIT ?`,
     )
-    .all(start, now, start, now, limit) as RawTopRow[];
+    .all(start, end, start, end, limit) as RawTopRow[];
   return rows.map(mapTopRow);
 }
 
@@ -317,8 +386,8 @@ function queryTopAlbums(
   return rows.map(mapTopRow);
 }
 
-export function topAlbums(db: DatabaseSync, range: Range, now: number, limit = 50): TopRow[] {
-  return queryTopAlbums(db, 'ended_at BETWEEN ? AND ?', [rangeStart(range, now), now], limit);
+export function topAlbums(db: DatabaseSync, range: Range | DateRange, now: number, limit = 50): TopRow[] {
+  return queryTopAlbums(db, 'ended_at BETWEEN ? AND ?', bounds(range, now), limit);
 }
 
 type RawPlayRow = {

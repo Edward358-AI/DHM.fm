@@ -204,7 +204,7 @@ No search in phase 1 (not in the plan). Every entity is reachable from top lists
 
 ### URLs
 
-- `/` Home, `?range=today|7d|30d|12m|all` (also remembered in localStorage)
+- `/` Home, `?range=today|7d|30d|12m|all|custom` (with `&from=YYYY-MM-DD&to=YYYY-MM-DD` when `custom`). The last pick is remembered in a cookie, so the server draws the right range on the first load
 - `/track/:spotifyTrackId`
 - `/artist/:name` (URL-encoded primary artist name, matching the plan's name grouping)
 - `/album/:artist/:album`
@@ -227,9 +227,9 @@ A recessed housing of digit drums reading `days`, `hours`, `minutes`.
 ```
 
 - Days use at least 3 drums (a 4th appears past 999). Hours and minutes always 2. Leading zeros use `--drum-unlit`, like an odometer's unlit wheels, so the layout never shifts between ranges.
+- **Unit views:** a quiet 3-option control beside the counter caption (and in Data → Display) switches totals across the app between `d h m` (default: 3+ day drums, 2 hour, 2 minute), `h m` (4+ hour drums, 2 minute), and `m` (6+ minute drums with a thousands gap), persisted across pages.
 - Unit letters `d`, `h`, `m` sit at the digit baseline, Barlow 500, 16px, `--text-3`.
 - Each drum: a vertical strip of 0–9 inside an `overflow: hidden` window, moved with `translateY`. A top and bottom fade inside the window (same hue, darker) sells the cylinder.
-- While a play is being counted live, the minutes group's housing gets a 1px amber inner hairline. That's its only accent.
 - Sizes: full (64px digits) on Home; compact (36px digits, no caption) on track, artist and album pages.
 - Screen readers get a hidden text version (`6 days, 4 hours, 13 minutes in the last 30 days`); the drums are `aria-hidden`.
 - Width check: 7 drums + units + gaps fit 343px (375 phone minus padding). Below 360px wide, digits drop to 44px.
@@ -245,17 +245,17 @@ Directly under every counter.
 
 - 4px tall, full counter width, radius 2, segments proportional to time.
 - Import: `--text-3`. Live: `--amber`. Estimated: amber diagonal hatch (`repeating-linear-gradient`, 45°, 2px stripes) so it reads as "not solid".
-- Legend below in 13px: label in `--text-3`, value in `--text-2`, items separated by 16px space, wrapping on narrow screens. Segments with zero time stay in the legend (`Import 0m`) so the vocabulary is always visible.
+- Legend below in 13px: label in `--text-3`, value in `--text-2`, items separated by 16px space, wrapping on narrow screens. Segments with zero time stay in the legend (`Import 0m`) so the vocabulary is always visible. Values are allocated to whole minutes by largest remainder so the three numbers always add up to the counter.
 - Tapping the strip opens a short sheet explaining the three sources in one sentence each (see [Copy](#copy)).
 
 ### Range switch
 
-Segmented control: `Today`, `7 days`, `30 days`, `12 months`, `All time`. Every range starts at local midnight and ends now: `7 days` and `30 days` count today as a day, `12 months` is this month and the 11 before it. That way each day bar holds exactly the time its label says.
+Segmented control: `Today`, `7 days`, `30 days`, `12 months`, `All time`, `Custom`. Every range starts at local midnight and ends now: `7 days` and `30 days` count today as a day, `12 months` is this month and the 11 before it. That way each day bar holds exactly the time its label says. `Custom` runs from the start of the first date through the end of the last, both local.
 
 - Track `--ink-3`, thumb `--ink-1` with hairline (dark) or white with the small light shadow (light). Selected label `--text-1`, others `--text-2`.
 - The thumb slides and resizes to the new segment (200ms). Labels never move.
-- Sticky under the top bar on phone so the range is always visible while scrolling lists.
-- At 320px wide, labels shorten to `Today`, `7d`, `30d`, `12m`, `All`.
+- Sticky under the top bar on tablet (`≥ 600px` inside flow); on phone (`< 600px`), `Time range` and `Units` become native `<select>` dropdowns in a single compact row so controls stay compact and accessible.
+- Selecting `Custom` opens an inline `From` / `To` date row directly below the switch.
 
 ### Day bars
 
@@ -268,9 +268,10 @@ A small bar chart under the source strip: the counter's total, split over time.
 | 30 days | 30 days |
 | 12 months | 12 months |
 | All time | one per year |
+| Custom | 24 hours (1 day), daily (≤ 90 days), or monthly (> 90 days) |
 
-- Height 48, gap 2, radius 2. Bars `--text-3`; the current hour/day/month in `--amber`. No axis labels except first and last under the ends (`Nov 21`, `Today`) in 13px `--text-3`.
-- **Scrub:** drag across the bars (mouse or touch) and the counter swaps instantly to that bar's value with a label above the bar (`Thu, Dec 17   3h 12m`). Release and the counter rolls back to the range total. On touch, scrubbing starts only on a horizontal drag, so vertical page scroll keeps working (`touch-action: pan-y`). Keyboard: arrows move bar by bar when the chart is focused.
+- Height 60 on phone, 48 on tablet/desktop; gap 2, radius 2. Bars `--text-3`; the current hour/day/month in `--amber`. No axis labels except first and last under the ends (`Nov 21`, `Today`) in 13px `--text-3`.
+- **Inspect & scrub:** Hovering on desktop previews each bar and clears on leave. Tapping a bar or scrubbing horizontally on touch pins the selection (dimming unselected bars, locking the counter and label above the chart, and revealing compact `‹` / `›` / `×` controls so narrow bars can be stepped one by one with a thumb). Tap outside, press `×`, or press `Escape` to clear and roll back to the range total. Horizontal drag starts scrubbing without triggering text callouts (`touch-action: pan-y; user-select: none`); keyboard arrows step bar by bar when focused.
 
 ### Now playing
 
@@ -289,12 +290,12 @@ A small bar chart under the source strip: the counter's total, split over time.
 - `Counted` is the time DHM actually added. It differs from the position after a seek, which is the whole point of live tracking; showing both earns trust.
 - The progress fill moves smoothly between 5-second polls (client interpolation from the last poll), then corrects on the next one. No visible jump unless the user seeked.
 - States: `Playing`, `Paused at 2:14`, `Nothing playing. Last play ended at 14:02`, `Waiting for Spotify until 14:06` (rate limit), `Tracker stopped at 13:10. Check the server` (no heartbeat).
-- Phone: once the card scrolls out of view, a 44px strip docks above the tab bar with title, artist and the progress line. Tap scrolls back to the card.
+- Phone: artist and album sit on one line (`Mira Okafor · Glass Harbor`) inside the card. On `Top` and `Recent` tabs (or once the card scrolls out of view on `Overview`), a floating mini-bar (`12px` inset above the bottom tab bar, hairline border, live position clock, and flush `2px` bottom progress line) keeps the playing track visible. Tap jumps to `Overview` and scrolls to the card.
 - No playback controls. DHM reads Spotify, it doesn't drive it.
 
 ### Ranked list (top tracks, artists, albums)
 
-Tabs `Tracks`, `Artists`, `Albums` (same segmented style as the range switch, left aligned under the section title `Top`).
+Tabs `Tracks`, `Artists`, `Albums` (same segmented style as the range switch on tablet/desktop; native `<select>` dropdown on phone, left/right aligned under `Top`).
 
 ```
   1  Lantern Hours                          6h 12m
@@ -315,10 +316,10 @@ Tabs `Tracks`, `Artists`, `Albums` (same segmented style as the range switch, le
 
 ### Recent plays
 
-Grouped under day headings: `Today`, `Yesterday`, then `Thursday, Dec 17`. Headings are sticky within the list on phone (13px, `--text-2`, on `--ink-1`).
+Grouped under day headings: `Today`, `Yesterday`, then `Thursday, Dec 17`, with each day's total listening time on the right (`1h 42m`, formatted in `Recent`'s selected unit). Headings are sticky within the list on phone (13px, `--text-2`, on `--ink-1`).
 
 ```
- Today
+ Today                                       1h 42m
  14:02  Lantern Hours                       3:42
         Mira Okafor                     of 4:31
  13:58  夜航                                  0:12
@@ -381,10 +382,13 @@ A backlit VU-style gauge showing how far DHM's total is from Spotify's export ov
 
 Per day over the overlap: what Spotify exported vs what DHM tracked.
 
-- Each day is a pair drawn as one shape: an outline bar (1px `--text-2`, no fill) = Spotify's export, and a solid `--amber` bar half as wide, centered inside it = what DHM tracked. When they agree the amber fills the outline to the top; an undercount stops short, an overcount pokes out. Outline vs solid tells them apart without color.
-- Days off by more than 10% get a small `--text-2` dot above the bar.
-- Height 240 desktop, 180 phone. Over 90 days, aggregate to weeks so bars stay ≥ 4px wide. No horizontal scrolling.
-- Scrub like the day bars: label shows `Dec 3   Export 3h 12m   Tracked 3h 05m   −3.6%`.
+- Each day is one borderless bar reaching `max(export, tracked)`:
+  - **Matched** (`min(export, tracked)`): solid muted neutral (`--text-3` at 35%).
+  - **Undercount** (`tracked < export`): diagonal hatch in `--neg` from `tracked` up to `export` (time in Spotify's export that DHM missed).
+  - **Overcount** (`tracked > export`): solid `--amber` from `export` up to `tracked` (extra time DHM counted).
+- Days off by more than 10% get a small `--text-2` dot above the bar. A quiet 13px legend (`Matched`, `Undercount`, `Overcount`) sits under the date labels.
+- Height 240 desktop, 180 phone. Over 90 days, aggregate to weeks so bars stay ≥ 4px wide, under the heading `By week`. No horizontal scrolling.
+- Tap-to-pin, horizontal scrub, and `‹` / `›` / `×` stepper work the same as day bars; label shows `Dec 3   Export 3h 12m   Tracked 3h 05m   −3.6%`.
 - Y-axis: 3 gridlines in `--line`, labels in hours, 13px `--text-3`.
 
 ### Drop zone (import)
@@ -450,36 +454,30 @@ Plan: total listening time, now playing, recent plays, top tracks/artists/albums
 ```
 ┌─────────────────────────────┐
 │ DHM.fm               ● Live │  top bar
-│ [Today|7 days|30 days|...]  │  sticky range switch
-│                             │
-│ ┌──┬──┬──┐ ┌──┬──┐ ┌──┬──┐  │
-│ │0 │0 │6 │d│0 │4 │h│1 │3 │m │  counter
-│ └──┴──┴──┘ └──┴──┘ └──┴──┘  │
+│ Overview   Top      Recent  │  sticky dashboard tabs
+├─────────────────────────────┤
+│ [ Last 30 days ▾ ] [d h m ▾]│  dropdown selectors
+│ ┌─────────────────────────┐ │
+│ │ 006 d   04 h   13 m     │ │  full-width counter
+│ └─────────────────────────┘ │
 │ Last 30 days                │
-│ 2,431 streams, 64 short plays
+│ 2,431 streams, 64 short     │
 │ ██████████████████████▓▓░   │  source strip
-│ Import 0m  Live 6d 3h 58m … │
-│ ▂▃▅▂▇▆▃▁▂▅▃▁▂▆▇▅▃▂▁▃▅▆▄▃▂▅▆█ │  day bars
-│                             │
+│ ▂▃▅▂▇▆▃▁▂▅▃▁▂▆▇▅▃▂▁▃▅▆▄▃▂█ │  day bars
 │ ┌─────────────────────────┐ │
 │ │ ● Playing               │ │  now playing
 │ │ Lantern Hours           │ │
+│ │ Mira Okafor · Glass H…  │ │
 │ │ ━━━━━━━━━━──────── 2:14 │ │
 │ └─────────────────────────┘ │
-│                             │
-│ Top     [Tracks|Artists|Albums]
-│ 1 Lantern Hours     6h 12m  │
-│ 2 很久很久以後的某一天  5h 40m  │
-│ …                           │
-│                             │
-│ Recent plays                │
-│ Today                       │
-│ 14:02 Lantern Hours   3:42  │
-│ …                           │
 ├─────────────────────────────┤
+│ ┌ ● Lantern Hours · 2:14 ─┐ │  floating bar (on Top/Recent
+│ └─────────────────────────┘ │  or when card scrolled off)
 │ Listening  Accuracy   Data  │  tab bar
 └─────────────────────────────┘
 ```
+
+Switching to `Top` or `Recent` shows that list immediately at the top without scrolling past the counter. `Overview` (default `30d`) and `Top` (default `30d`) each have independent `Time range` and `Units` dropdowns at the top of their tab; `Recent` always shows the chronological play stream with a `Units` dropdown beside its heading.
 
 **Desktop**
 
@@ -488,14 +486,14 @@ Plan: total listening time, now playing, recent plays, top tracks/artists/albums
 │ DHM.fm          Listening  Accuracy  Data                    ● Live │
 ├──────────────────────────────────────────────────────────────────────┤
 │ ┌ rail 400, sticky ──────────┐   ┌ content ───────────────────────┐ │
-│ │ [Today|7 days|30 days|..]  │   │ Top    [Tracks|Artists|Albums] │ │
+│ │ [Today|7 days|30 days|..]  │   │ Top  Last 30d▾ d h m▾  [Tracks|…]│ │
 │ │                            │   │  1 Lantern Hours        6h 12m │ │
 │ │ ┌──┬──┬──┐ ┌──┬──┐ ┌──┬──┐ │   │    Mira Okafor     104 streams │ │
 │ │ │0 │0 │6 │d│0 │4 │h│1 │3 │m│   │    ━━━━━━━━━━━━━━━━━━━━━━━━━━  │ │
 │ │ └──┴──┴──┘ └──┴──┘ └──┴──┘ │   │  2 …                           │ │
-│ │ Last 30 days               │   │                                │ │
-│ │ 2,431 streams, 64 short    │   │ Recent plays                   │ │
-│ │ ████████████████████▓▓░    │   │ Today                          │ │
+│ │ Last 30 days   d h m h m m │   │                                │ │
+│ │ 2,431 streams, 64 short    │   │ Recent plays  d h m▾           │ │
+│ │ ████████████████████▓▓░    │   │ Today                   1h 42m │ │
 │ │ Import  Live  Estimated    │   │ 14:02 Lantern Hours       3:42 │ │
 │ │ ▂▃▅▂▇▆▃▁▂▅▃▁▂▆▇▅▃▂▁▃▅▆▄▃▂█ │   │       Mira Okafor      of 4:31 │ │
 │ │                            │   │ 13:58 …                        │ │
@@ -507,7 +505,7 @@ Plan: total listening time, now playing, recent plays, top tracks/artists/albums
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-The rail stays put (`position: sticky; top: 64px`) while the content scrolls, so the total and the live state are always in view.
+The rail stays put (`position: sticky; top: 64px`) while the content scrolls, so the total and the live state are always in view. `Overview` and `Top` keep independent `Time range` and `Units` controls (`Overview` keeps the hero segmented switch and inline unit toggle on the rail, while `Top` places quiet borderless inline dropdowns beside its section heading and opens an inline `From` / `To` row when `Custom…` is picked), while `Recent plays` keeps only a quiet `Units` dropdown beside its heading.
 
 **Empty Home** (connected, nothing imported, nothing played yet): counter at all zeros, then:
 `Counting since 14:02 today. Import your Spotify history to fill in the years before.` with `Import history` (secondary button, goes to Data → Import). Lists show one line each: `Nothing played in this range yet`.
@@ -597,7 +595,7 @@ Plan: tracked vs export minutes per day for the overlap, total % difference, exp
 - `Biggest gaps`: the 5 days with the largest absolute minute difference, as rows. These are where experiments start.
 - `Experiments`: the nine sessions from PLAN.md (seek, switch songs, long pause, repeat-one, early skip, crossfade, offline on phone, private session, switch devices). Each row: name, then either `Start` (records the start time; becomes `Stop`), `Waiting for export` (logged but not yet covered by an import), or the result: window, tracked, export, difference. Optional one-line note field per session.
 - Positive/negative colors appear only on difference figures here.
-- **Empty:** `Accuracy needs a Spotify export that overlaps days DHM tracked. Request your Extended streaming history from Spotify, then import it here.` Buttons: `Open Spotify privacy settings` (quiet, external) and `Import export` (secondary).
+- **Empty:** `Accuracy needs a Spotify export that overlaps days DHM tracked. Request your Extended streaming history from Spotify, then import it here.` Buttons: `Open Spotify privacy settings` (quiet, external) and `Import export` (secondary). `Experiments` still shows below: they have to be run before the export that measures them.
 
 ### Data
 
@@ -632,7 +630,7 @@ When rate limited: `Spotify asked DHM.fm to wait. Checking again at 14:06.` When
 
 **Rate limits**: summary line `12 rate limits in the last 7 days, longest wait 15 s`, then a table: Time, Endpoint, Reason (`Rate limit` or `Quota`), Wait. Last 100 rows.
 
-**Display**: Theme (`System`, `Dark`, `Light`), Clock (`Locale`, `24-hour`, `12-hour`).
+**Display**: Theme (`System`, `Dark`, `Light`), Clock (`Locale`, `24-hour`, `12-hour`), Units (`d h m`, `h m`, `m`). Button groups on tablet/desktop; native `<select>` dropdowns on phone.
 
 ## Motion and interaction
 
@@ -669,7 +667,7 @@ Reduced motion: counter values crossfade (120ms), thumb jumps, bars swap, needle
 | Short play | A play under 30 s (still adds time) | Skip (unless Spotify flagged it skipped) |
 | Live | Counted by DHM while it played | Real-time |
 | Import | From your Spotify export | Uploaded data |
-| Estimated | From Spotify's recent plays when live tracking missed it; length assumed to be the whole track | Backstop (internal word only) |
+| Estimated | From Spotify's recent plays when live tracking missed it; counted as the full song length, or less if there wasn't time to play it all | Backstop (internal word only) |
 | Export | Spotify's Extended streaming history file | Data dump |
 | Tracked | What DHM counted (live + estimated) | Recorded |
 
@@ -689,7 +687,7 @@ Reduced motion: counter values crossfade (120ms), thumb jumps, bars swap, needle
 | One play's duration, track length, positions | `3:42` (m:ss) |
 | Contains estimated time | `≈` prefix: `≈4h 13m` |
 
-No padding zeros in text (`4h 3m`, not `4h 03m`); the counter pads because drums do. Once a larger unit shows, zero parts after it stay (`2d 0h 13m`, `4h 0m`) so the shape is consistent.
+No padding zeros in text (`4h 3m`, not `4h 03m`); the counter pads because drums do. Once a larger unit shows, zero parts after it stay (`2d 0h 13m`, `4h 0m`) so the shape is consistent. Totals follow the selected unit view (`d h m`: `2d 4h 13m`; `h m`: `52h 13m` or `3,943h 20m`; `m`: `3,133m` or `236,600m`), while single plays and track lengths always stay `m:ss`.
 
 **Numbers and dates**
 - `Intl.NumberFormat` and `Intl.DateTimeFormat` with the owner's locale. Thousands separators on every count (`2,431`).
@@ -698,7 +696,7 @@ No padding zeros in text (`4h 3m`, not `4h 03m`); the counter pads because drums
 - Clock times by locale, overridable in Data → Display.
 - Every change says what it compares to: `−0.8% vs Spotify's export`.
 
-**Headings in use:** `Top`, `Recent plays`, `Now playing` (screen-reader only; the card's state line is visible), `Plays`, `Songs`, `Albums`, `Top song`, `Top album`, `Accuracy`, `By day`, `Biggest gaps`, `Experiments`, `Import`, `Tracker`, `Spotify`, `Rate limits`, `Display`. No subtitle lines under headings; the range switch already says the period.
+**Headings in use:** `Top`, `Recent plays`, `Now playing` (screen-reader only; the card's state line is visible), `Plays`, `Songs`, `Albums`, `Top song`, `Top album`, `Accuracy`, `By day` (`By week` past 90 days), `Biggest gaps`, `Experiments`, `Import`, `Tracker`, `Spotify`, `Rate limits`, `Display`. No subtitle lines under headings; the range switch already says the period.
 
 ## Mobile and PWA
 
