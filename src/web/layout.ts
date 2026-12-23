@@ -51,7 +51,7 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#090B10"/><text x="16" y="21" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="11" fill="#F1E9D8">dhm</text></svg>',
 )}`;
 
-function documentHtml(o: { title: string; prefs: Prefs; now: number; body: string; scripts: string[] }): string {
+function documentHtml(o: { title: string; prefs: Prefs; now: number; body: string; scripts: string[]; live?: unknown }): string {
   const { theme } = o.prefs;
   const themeColor = (scheme: 'dark' | 'light', media: string) =>
     `<meta name="theme-color" content="${scheme === 'dark' ? '#0F1218' : '#F4F5F7'}"${media}>`;
@@ -71,7 +71,7 @@ ${themeColors}
 <link rel="stylesheet" href="/css/app.css">
 ${o.scripts.map((s) => `<script type="module" src="/js/${s}.js"></script>`).join('\n')}
 </head>
-<body data-rendered-at="${o.now}" data-rendered-time="${escapeHtml(formatTime(o.now, o.prefs))}">
+<body data-rendered-time="${escapeHtml(formatTime(o.now, o.prefs))}"${o.live === undefined ? '' : ` data-live-state="${escapeHtml(JSON.stringify(o.live))}"`}>
 ${o.body}
 </body>
 </html>`;
@@ -103,6 +103,8 @@ export type Layout = {
   scripts?: string[];
   narrow?: boolean;
   backLink?: boolean;
+  /** From `liveState`. */
+  live: unknown;
 };
 
 export function layout(o: Layout): string {
@@ -115,16 +117,17 @@ export function layout(o: Layout): string {
     title: o.title === 'DHM.fm' ? o.title : `${o.title} – DHM.fm`,
     prefs: o.prefs,
     now: o.now,
+    live: o.live,
     scripts: ['live', ...(o.scripts ?? [])],
     body: `<div class="shell">
   <header class="topbar">
     <div class="topbar-inner">
       <a href="/" class="brand">DHM.fm</a>
       <nav class="topnav" aria-label="Primary">${links}</nav>
-      <a href="/data#tracker" class="tracker-pill${label === 'live' ? ' tracker-pill--live' : ''}" data-swap="pill">${dot}<span>${PILL_TEXT[label]}</span></a>
+      <a href="/data#tracker" class="tracker-pill" data-swap="pill">${dot}<span>${PILL_TEXT[label]}</span></a>
     </div>
   </header>
-  <div data-offline hidden></div>
+  <div class="banner" role="status" data-offline hidden><div class="banner-inner">${icon('wifi-off')}<span class="banner-text">Offline. Showing data from <span data-offline-time></span>.</span></div></div>
   <div data-swap="banner">${banner(o.status, label, o.prefs, o.now)}</div>
   <main class="main${o.narrow ? ' main--narrow' : ''}">
     ${o.backLink ? `<a href="/" class="back-link">${icon('chevron-left')}<span>Listening</span></a>` : ''}
@@ -132,6 +135,7 @@ export function layout(o: Layout): string {
   </main>
   <nav class="tabbar" aria-label="Primary">${tabs}</nav>
 </div>
+<div class="sr-only" aria-live="polite" data-announce></div>
 ${SOURCE_SHEET}`,
   });
 }

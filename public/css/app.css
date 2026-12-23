@@ -282,7 +282,7 @@ input, select {
   white-space: nowrap;
 }
 
-.tracker-pill--live {
+.tracker-pill:has(.dot--amber) {
   color: var(--text-2);
 }
 
@@ -296,6 +296,38 @@ input, select {
 
 .dot--amber {
   background: var(--amber);
+}
+
+.is-offline .dot--amber {
+  background: var(--text-3);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.break-anywhere {
+  overflow-wrap: anywhere;
+}
+
+/* Parts of a page that live.js and range.js replace */
+[data-swap] {
+  transition: opacity 160ms var(--ease);
+}
+
+[data-swap].is-swapping {
+  opacity: 0;
+}
+
+[data-swap]:empty {
+  display: none;
+}
+
+::view-transition-group(song) {
+  animation-duration: 400ms;
+  animation-timing-function: var(--ease);
 }
 
 /* System banner */
@@ -597,7 +629,7 @@ input, select {
   .card {
     padding: 14px 16px;
   }
-  .counter-housing {
+  .counter--full .counter-housing {
     width: 100%;
   }
   .day-heading {
@@ -1076,7 +1108,7 @@ input, select {
   font-size: 13px;
   line-height: 18px;
   color: var(--text-2);
-  white-space: nowrap;
+  white-space: pre;
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
@@ -1084,7 +1116,7 @@ input, select {
 
 .comp-chart-wrap .bars-readout {
   flex: 1 1 190px;
-  white-space: normal;
+  white-space: pre-wrap;
   overflow: visible;
 }
 
@@ -1147,7 +1179,7 @@ input, select {
   transition: opacity 140ms var(--ease);
 }
 
-.bars.has-active .bar:not(.bar--active) {
+.bars.has-active .bar:not(.is-active) {
   opacity: 0.35;
 }
 
@@ -1163,11 +1195,11 @@ input, select {
   background: var(--amber);
 }
 
-.bar--active .bar-fill {
+.bar.is-active .bar-fill {
   background: var(--text-1);
 }
 
-.bar--active.bar--current .bar-fill {
+.bar.is-active.bar--current .bar-fill {
   background: var(--amber);
 }
 
@@ -1243,9 +1275,11 @@ input, select {
 }
 
 .np-progress-fill {
+  width: 100%;
   height: 100%;
   background: var(--amber);
   transform-origin: left;
+  transition: transform 1s linear;
 }
 
 .np-times {
@@ -1336,11 +1370,6 @@ input, select {
 .ranked-list {
   display: flex;
   flex-direction: column;
-  transition: opacity 160ms var(--ease);
-}
-
-.ranked-list.is-swapping {
-  opacity: 0;
 }
 
 .ranked-row {
@@ -1432,6 +1461,7 @@ input, select {
 
 .day-heading {
   position: sticky;
+  margin: 0;
   top: calc(93px + env(safe-area-inset-top));
   z-index: 10;
   background: var(--ink-1);
@@ -1458,6 +1488,11 @@ input, select {
   border-radius: 6px;
   min-height: 56px;
   transition: background-color 140ms var(--ease);
+}
+
+/* Room for "12:02 PM" */
+[data-clock="12"] .play-row {
+  grid-template-columns: 60px minmax(0, 1fr) auto;
 }
 
 .play-row:hover {
@@ -1530,6 +1565,11 @@ input, select {
   padding: 4px 0;
 }
 
+/* Four figures, two of them dates, which need the room */
+.stats-row:has(> :nth-child(4)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .stat-item {
   display: flex;
   flex-direction: column;
@@ -1596,6 +1636,9 @@ input, select {
   align-items: center;
   border-bottom: 1px solid var(--line);
   cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .rug-tick {
@@ -1605,16 +1648,12 @@ input, select {
   background: var(--text-2);
   opacity: 0.35;
   transform: translateX(-50%);
-  border: 0;
-  padding: 0;
-  cursor: pointer;
 }
 
 .rug-tick--est {
   opacity: 0.15;
 }
 
-.rug-tick:hover,
 .rug-tick.is-active {
   opacity: 1;
   background: var(--amber);
@@ -1633,13 +1672,6 @@ input, select {
 
 .rug-end--right {
   text-align: right;
-}
-
-.rug-readout {
-  min-height: 18px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-2);
 }
 
 /* Play log & tables */
@@ -2334,7 +2366,9 @@ dialog.sheet::backdrop {
   .btn,
   .meter-needle,
   .drum-strip,
-  .progress-fill {
+  .np-progress-fill,
+  .progress-fill,
+  [data-swap] {
     transition-duration: 0ms !important;
   }
   .counter--fading .counter-housing {

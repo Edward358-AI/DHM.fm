@@ -69,3 +69,17 @@ export function formatCount(n: number, prefs: Prefs): string {
 export function countOf(n: number, word: string, prefs: Prefs): string {
   return `${formatCount(n, prefs)} ${word}${n === 1 ? '' : 's'}`;
 }
+
+/** `2026-12-21`, the form date inputs and `?from=` use. */
+export function isoDay(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Local midnight of an `isoDay`, or null if there is no such day. Spotify started in 2006. */
+export function parseIsoDay(text: string | null | undefined): number | null {
+  const m = /^(20\d\d)-(\d\d)-(\d\d)$/.exec(text ?? '');
+  if (!m) return null;
+  const ts = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+  return isoDay(ts) === m[0] ? ts : null;
+}

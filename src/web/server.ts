@@ -13,6 +13,8 @@ import { totals } from '../stats.ts';
 import type { Poller, TrackerStatus } from '../tracker/poller.ts';
 import { importDone, importPreview } from './components.ts';
 import { dataPage } from './data-page.ts';
+import { albumPage, artistPage, homePage, trackPage } from './listening.ts';
+import { liveState } from './live.ts';
 import { connectPage, layout, plainPage, type Layout } from './layout.ts';
 import { CLOCKS, oneOf, readCookies, readPrefs, THEMES, UNITS, type Prefs } from './prefs.ts';
 import { sendStatic } from './static.ts';
@@ -103,10 +105,12 @@ export function createServer(deps: Deps): http.Server {
   function sendPage(
     res: ServerResponse,
     prefs: Prefs,
-    page: Omit<Layout, 'prefs' | 'status' | 'now'>,
+    page: Omit<Layout, 'prefs' | 'status' | 'now' | 'live'>,
     code = 200,
   ): void {
-    sendHtml(res, code, layout({ ...page, prefs, status: status(), now: now() }));
+    const s = status();
+    const t = now();
+    sendHtml(res, code, layout({ ...page, prefs, status: s, now: t, live: liveState(db, s, t) }));
   }
 
   const notFound = (res: ServerResponse, prefs: Prefs): void =>
@@ -230,6 +234,19 @@ export function createServer(deps: Deps): http.Server {
       if (!['', 'data', 'accuracy', 'track', 'artist', 'album'].includes(section)) return notFound(res, prefs);
       return sendHtml(res, 200, connectPage(cfg.redirectUri, prefs, now()));
     }
+    if (url.pathname === '/api/live') return sendJson(res, 200, liveState(db, status(), now()));
+    const context = { db, prefs, status: status(), now: now(), query: url.searchParams, cookies };
+    const page =
+      url.pathname === '/'
+        ? homePage(context)
+        : section === 'track' && parts.length === 2
+          ? trackPage(context, parts[1])
+          : section === 'artist' && parts.length === 2
+            ? artistPage(context, parts[1])
+            : section === 'album' && parts.length === 3
+              ? albumPage(context, parts[1], parts[2])
+              : null;
+    if (page) return sendPage(res, prefs, { ...page, tab: 'listening' });
     if (url.pathname === '/data') {
       const body = dataPage({ db, cfg, prefs, status: status(), now: now() });
       return sendPage(res, prefs, { title: 'Data', tab: 'data', narrow: true, body, scripts: ['import'] });

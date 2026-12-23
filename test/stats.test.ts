@@ -8,7 +8,10 @@ import {
   albumPage,
   artistPage,
   buckets,
+  bucketUnit,
+  dayTotals,
   latestPlay,
+  pendingMs,
   rangeStart,
   RANGES,
   recentPlays,
@@ -237,5 +240,59 @@ test('every bar holds only plays from its own time', () => {
   const b = buckets(db, '12m', now);
   assert.equal(t.ms, 120_000);
   assert.equal(b.reduce((acc, row) => acc + row.ms, 0), 120_000);
+  db.close();
+});
+
+test('a custom range covers whole days from the first through the last', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-21T15:00:00Z');
+  const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  addPlay(db, { trackId: 'before', endedAt: day('2026-11-01') - 1, msPlayed: 60_000 });
+  addPlay(db, { trackId: 'first', endedAt: day('2026-11-01'), msPlayed: 60_000 });
+  addPlay(db, { trackId: 'last', endedAt: day('2026-11-04') - 1, msPlayed: 60_000 });
+  addPlay(db, { trackId: 'after', endedAt: day('2026-11-04'), msPlayed: 60_000 });
+  const range = { from: day('2026-11-01'), to: day('2026-11-03') };
+  assert.equal(totals(db, range, now).ms, 120_000);
+  assert.deepEqual(buckets(db, range, now).map((b) => b.ms), [60_000, 0, 60_000]);
+  assert.deepEqual(topTracks(db, range, now).map((r) => r.key).sort(), ['first', 'last']);
+  db.close();
+});
+
+test('a custom range is split into hours, days or months by its length', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-21T15:00:00Z');
+  const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  const count = (from: string, to: string) => {
+    const range = { from: day(from), to: day(to) };
+    return [bucketUnit(range), buckets(db, range, now).length];
+  };
+  assert.deepEqual(count('2026-11-01', '2026-11-01'), ['hour', 24]);
+  assert.deepEqual(count('2026-09-01', '2026-11-29'), ['day', 90]);
+  assert.deepEqual(count('2026-09-15', '2026-12-14'), ['month', 4]);
+  const [first] = buckets(db, { from: day('2026-09-15'), to: day('2026-12-14') }, now);
+  assert.equal(first.start, day('2026-09-15'));
+  db.close();
+});
+
+test('pendingMs is what the current play has that is not saved yet', () => {
+  const db = openDb(':memory:');
+  const c = {
+    trackId: 't1', trackName: 'x', artistName: 'y', albumName: 'z', artistIds: [], durationMs: 200_000,
+    startedAt: 1_000_000, endedAt: 1_100_000, lastAt: 1_100_000, lastProgressMs: 100_000, lastPlaying: true, msPlayed: 100_000,
+  };
+  assert.equal(pendingMs(db, null), 0);
+  assert.equal(pendingMs(db, c), 100_000);
+  // A "nothing playing" answer mid-song saves the part so far; the song then goes on as the same play.
+  addPlay(db, { trackId: 't1', endedAt: 1_060_000, msPlayed: 60_000 });
+  assert.equal(pendingMs(db, c), 40_000);
+  db.close();
+});
+
+test('dayTotals sums whole days, matching the day bars', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-21T15:00:00Z');
+  for (let i = 0; i < 30; i++) addPlay(db, { trackId: `t${i}`, endedAt: now - i * 3_600_000, msPlayed: 60_000 });
+  const days = buckets(db, '7d', now).slice(-2);
+  assert.deepEqual(dayTotals(db, days.map((d) => d.start)), days.map((d) => d.ms));
   db.close();
 });
