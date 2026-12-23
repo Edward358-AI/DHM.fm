@@ -61,6 +61,39 @@ test('seek back stays one play', () => {
   assert.equal(state.current?.msPlayed, 5_000);
 });
 
+test('a song sent back to its start stays one play', () => {
+  const { state, finished } = run([
+    t(0, 'x', 0, true), t(45_000, 'x', 45_000, true), t(50_000, 'x', 200, true), t(95_000, 'x', 45_200, true), t(100_000, 'x', 1_700, true),
+  ]);
+  assert.equal(finished.length, 0);
+  assert.equal(state.current?.startedAt, 0);
+  assert.equal(state.current?.msPlayed, 100_000);
+});
+
+test('a song sent back to its start after a pause counts from its start', () => {
+  const paused = [t(0, 'x', 0, true), t(100_000, 'x', 100_000, false), t(500_000, 'x', 100_000, false)];
+  // Checks are 30 s apart after a while, so it can be well past 10 s when it is first seen.
+  const played = run([...paused, t(530_000, 'x', 25_000, true)]);
+  assert.equal(played.finished.length, 0);
+  assert.equal(played.state.current?.startedAt, 0);
+  assert.equal(played.state.current?.msPlayed, 125_000);
+  const stillPaused = run([...paused, t(530_000, 'x', 0, false)]);
+  assert.equal(stillPaused.finished.length, 0);
+  assert.equal(stillPaused.state.current?.msPlayed, 100_000);
+});
+
+test('dragging back on pause, but not to the start, adds nothing by itself', () => {
+  const { state, finished } = run([t(0, 'x', 0, true), t(100_000, 'x', 100_000, false), t(130_000, 'x', 60_000, true)]);
+  assert.equal(finished.length, 0);
+  assert.equal(state.current?.msPlayed, 100_000);
+});
+
+test('a song that ended and waits at its start is a finished play', () => {
+  const { state, finished } = run([t(0, 'x', 195_000, true), t(5_000, 'x', 0, false)]);
+  assert.deepEqual(finished.map((p) => p.msPlayed), [5_000]);
+  assert.equal(state.current?.msPlayed, 0);
+});
+
 test('repeat-one restart splits plays', () => {
   const { state, finished } = run([t(0, 'x', 195_000, true), t(5_000, 'x', 2_000, true)]);
   assert.equal(finished.length, 1);

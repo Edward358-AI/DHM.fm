@@ -130,20 +130,24 @@ export function step(state: TrackerState, s: Sample): { state: TrackerState; fin
 
   const sameTrack = current.trackId === s.trackId;
   const remaining = current.durationMs - current.lastProgressMs;
-  // After a gap (a restart, an outage) a song on repeat can already be well into its next play.
-  const timeToStartOver = current.lastPlaying && remaining + s.progressMs <= gap + CROSSFADE_MS;
-  const restart =
-    sameTrack && s.progressMs < current.lastProgressMs - 10_000 && (s.progressMs < 10_000 || timeToStartOver);
+  const wentBack = s.progressMs < current.lastProgressMs - 10_000;
+  // On repeat, the song had time to end and start over. After a gap it can already be well into its next play.
+  const looped = wentBack && current.lastPlaying && remaining + s.progressMs <= gap + CROSSFADE_MS;
+  const beforeSwitch = current.lastPlaying ? clamp(Math.min(remaining, gap - s.progressMs), 0, gap) : 0;
+  const head = !s.isPlaying ? 0 : clamp(s.progressMs, 0, gap - beforeSwitch);
 
-  if (sameTrack && !restart) {
+  if (sameTrack && !looped) {
+    // Spotify's exports keep a song sent back to its start as one play, so only its time is added.
+    const fromStart = wentBack && s.progressMs < gap + 10_000;
     const added =
       current.lastPlaying && s.isPlaying && gap <= 20_000
         ? gap
-        : clamp(s.progressMs - current.lastProgressMs, 0, gap);
+        : fromStart
+          ? beforeSwitch + head
+          : clamp(s.progressMs - current.lastProgressMs, 0, gap);
     return { state: { current: goOn(current, s, added), lastAt: s.at }, finished: [] };
   }
 
-  const beforeSwitch = current.lastPlaying ? clamp(Math.min(remaining, gap - s.progressMs), 0, gap) : 0;
   // Spotify counts both songs in full while they overlap, so a song that was about to end played to its end.
   const tail =
     current.lastPlaying && remaining - beforeSwitch <= CROSSFADE_MS
@@ -155,7 +159,6 @@ export function step(state: TrackerState, s: Sample): { state: TrackerState; fin
     lastAt: current.lastAt + tail,
     msPlayed: current.msPlayed + tail,
   });
-  const head = !s.isPlaying ? 0 : clamp(s.progressMs, 0, gap - beforeSwitch);
   return {
     state: { current: startPlay(s, head), lastAt: s.at },
     finished: [ended],
