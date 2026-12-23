@@ -1,5 +1,5 @@
 import { rollTo } from './counter.js';
-import { reducedMotion } from './page.js';
+import { reducedMotion, refreshOrOffline } from './page.js';
 
 const flow = document.querySelector('[data-import-flow]');
 const zone = flow.querySelector('[data-drop-zone]');
@@ -78,6 +78,7 @@ async function commit(id) {
     if (!res.ok) throw new Error(answer.error ?? BROKE);
     showStep(answer.html);
     requestAnimationFrame(() => rollTo(document.getElementById('import-counter'), answer.allTimeAfter));
+    refreshOrOffline();
   } catch (err) {
     showDropZone(err instanceof TypeError ? "Couldn't reach DHM.fm. Reload this page to see whether the import finished." : err.message);
   }

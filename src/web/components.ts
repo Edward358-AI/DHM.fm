@@ -57,6 +57,8 @@ export type CounterOptions = {
   units?: 'desktop' | 'none';
   /** Marks a counter that goes up while a song plays. */
   live?: boolean;
+  /** What to read out when the drums are about to roll to another value. */
+  spokenMs?: number;
 };
 
 export function counter(ms: number, o: CounterOptions): string {
@@ -83,7 +85,7 @@ export function counter(ms: number, o: CounterOptions): string {
   const units =
     o.units === 'none' ? '' : `<div${o.units === 'desktop' ? ' class="desktop-only"' : ''}>${unitSwitch(o.unit)}</div>`;
   return `<div id="${o.id}" class="counter counter--${o.size}${all.length >= 8 ? ' counter--4d' : ''}" data-counter data-total="${Math.floor(ms)}" data-unit="${o.unit}"${o.live ? ' data-live' : ''}>
-    <span class="sr-only">${escapeHtml(`${spokenDhm(ms, o.unit)} ${o.about}`)}</span>
+    <span class="sr-only">${escapeHtml(`${spokenDhm(o.spokenMs ?? ms, o.unit)} ${o.about}`)}</span>
     <div class="counter-housing" aria-hidden="true">${drums}</div>
     <div class="counter-foot">${caption}${units}</div>
     ${o.meta === undefined ? '' : `<div class="counter-meta tnum">${escapeHtml(o.meta)}</div>`}
@@ -106,10 +108,10 @@ export function importPreview(p: ImportPreview, prefs: Prefs): string {
 }
 
 /** The counter shows the total from before the import; the browser rolls it to the new one. */
-export function importDone(r: ImportResult, before: number, prefs: Prefs): string {
+export function importDone(r: ImportResult, before: number, after: number, prefs: Prefs): string {
   return `<div class="card stack">
     <div class="drop-title tnum">Imported ${escapeHtml(countOf(r.playsAdded, 'play', prefs))}</div>
-    ${counter(before, { id: 'import-counter', size: 'compact', unit: prefs.unit, about: 'all time', caption: 'All time', units: 'none' })}
+    ${counter(before, { id: 'import-counter', size: 'compact', unit: prefs.unit, about: 'all time', caption: 'All time', units: 'none', spokenMs: after })}
     <div><a href="/accuracy" class="btn-quiet">See accuracy</a></div>
   </div>`;
 }

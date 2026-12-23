@@ -22,6 +22,9 @@ test('formatPct uses a true minus and one decimal', () => {
   assert.equal(formatPct(-0.8), '\u22120.8%');
   assert.equal(formatPct(1.24), '+1.2%');
   assert.equal(formatPct(0), '0.0%');
+  assert.equal(formatPct(-0.04), '0.0%');
+  assert.equal(formatPct(-6.25), '\u22126.3%');
+  assert.equal(formatPct(6.25), '+6.3%');
   assert.equal(formatPct(-0.01), '0.0%');
 });
 

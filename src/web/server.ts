@@ -6,11 +6,13 @@ import type { ReadableStream } from 'node:stream/web';
 import { handleCallback, loginUrl } from '../auth.ts';
 import type { Config } from '../config.ts';
 import { getSetting, setSetting } from '../db.ts';
+import { EXPERIMENTS, setExperimentNote, startExperiment, stopExperiment } from '../experiments.ts';
 import { previewImport, runImport } from '../import/importer.ts';
 import { ImportError, parseExport, type ParsedExport } from '../import/parse.ts';
 import { OwnerMismatch, type SpotifyClient } from '../spotify.ts';
 import { totals } from '../stats.ts';
 import type { Poller, TrackerStatus } from '../tracker/poller.ts';
+import { accuracyPage } from './accuracy-page.ts';
 import { importDone, importPreview } from './components.ts';
 import { dataPage } from './data-page.ts';
 import { albumPage, artistPage, homePage, trackPage } from './listening.ts';
@@ -159,6 +161,19 @@ export function createServer(deps: Deps): http.Server {
     redirect(res, '/data#display-heading', cookies.length ? { 'Set-Cookie': cookies } : {}, 303);
   }
 
+  /** `/accuracy/experiments/<key>/<start|stop|note>`. False when that isn't one. */
+  async function experiment(req: IncomingMessage, res: ServerResponse, key: string, verb: string): Promise<boolean> {
+    if (!EXPERIMENTS.some((e) => e.key === key)) return false;
+    if (verb === 'start') startExperiment(db, key, now());
+    else if (verb === 'stop') stopExperiment(db, key, now());
+    else if (verb === 'note') {
+      const form = await bodyOf(req, MAX_FORM_BYTES).formData();
+      setExperimentNote(db, key, (form.get('note')?.toString() ?? '').trim().slice(0, 300));
+    } else return false;
+    redirect(res, `/accuracy#exp-${key}`, {}, 303);
+    return true;
+  }
+
   async function importPreviewApi(req: IncomingMessage, res: ServerResponse, prefs: Prefs): Promise<void> {
     let files: { name: string; bytes: Uint8Array }[];
     try {
@@ -194,7 +209,7 @@ export function createServer(deps: Deps): http.Server {
     const allTimeBefore = totals(db, 'all', now()).ms;
     const result = runImport(db, parsed, now());
     const allTimeAfter = totals(db, 'all', now()).ms;
-    sendJson(res, 200, { result, allTimeBefore, allTimeAfter, html: importDone(result, allTimeBefore, prefs) });
+    sendJson(res, 200, { result, allTimeBefore, allTimeAfter, html: importDone(result, allTimeBefore, allTimeAfter, prefs) });
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -216,6 +231,9 @@ export function createServer(deps: Deps): http.Server {
       if (url.pathname === '/data/display') return saveDisplay(req, res);
       if (url.pathname === '/api/import/preview') return importPreviewApi(req, res, prefs);
       if (url.pathname === '/api/import/commit') return importCommitApi(req, res, prefs);
+      if (section === 'accuracy' && parts[1] === 'experiments' && parts.length === 4) {
+        if (await experiment(req, res, parts[2], parts[3])) return;
+      }
       return notFound(res, prefs);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'Not allowed' });
@@ -247,6 +265,10 @@ export function createServer(deps: Deps): http.Server {
               ? albumPage(context, parts[1], parts[2])
               : null;
     if (page) return sendPage(res, prefs, { ...page, tab: 'listening' });
+    if (url.pathname === '/accuracy') {
+      const body = accuracyPage(db, prefs, now());
+      return sendPage(res, prefs, { title: 'Accuracy', tab: 'accuracy', narrow: true, body, scripts: ['bars', 'accuracy'] });
+    }
     if (url.pathname === '/data') {
       const body = dataPage({ db, cfg, prefs, status: status(), now: now() });
       return sendPage(res, prefs, { title: 'Data', tab: 'data', narrow: true, body, scripts: ['import'] });

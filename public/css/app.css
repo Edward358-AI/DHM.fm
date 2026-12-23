@@ -1961,6 +1961,7 @@ input, select {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  scroll-margin-top: calc(64px + env(safe-area-inset-top));
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }

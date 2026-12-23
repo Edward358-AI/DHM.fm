@@ -29,10 +29,10 @@ export function spokenDhm(ms: number, unit: Unit = 'dhm'): string {
 }
 
 export function formatPct(pct: number): string {
-  const rounded = Math.round(pct * 10) / 10;
-  if (rounded === 0) return '0.0%';
-  const abs = Math.abs(rounded).toFixed(1);
-  return rounded < 0 ? `\u2212${abs}%` : `+${abs}%`;
+  // Round the size, not the signed value, so −6.25 and +6.25 round the same way.
+  const size = Math.round(Math.abs(pct) * 10) / 10;
+  if (size === 0) return '0.0%';
+  return `${pct < 0 ? '\u2212' : '+'}${size.toFixed(1)}%`;
 }
 
 const HTML_ESCAPES: Record<string, string> = {

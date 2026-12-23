@@ -132,7 +132,7 @@ export function dataPage(o: { db: DatabaseSync; cfg: Config; prefs: Prefs; statu
         <input type="file" hidden multiple accept=".zip,.json" data-file-input>
         <div data-import-step hidden></div>
       </div>
-      ${importHistory(db, prefs)}
+      <div data-swap="imports">${importHistory(db, prefs)}</div>
     </section>
 
     <section id="tracker" class="section" aria-labelledby="tracker-heading">
