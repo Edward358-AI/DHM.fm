@@ -330,6 +330,13 @@ input, select {
   animation-timing-function: var(--ease);
 }
 
+/* A linked section stops below the top bar, not under it */
+.section,
+.section-title,
+.row-item {
+  scroll-margin-top: calc(64px + env(safe-area-inset-top));
+}
+
 /* System banner */
 .banner {
   background: var(--ink-2);
@@ -1961,7 +1968,6 @@ input, select {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  scroll-margin-top: calc(64px + env(safe-area-inset-top));
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }

@@ -204,7 +204,7 @@ No search in phase 1 (not in the plan). Every entity is reachable from top lists
 
 ### URLs
 
-- `/` Home, `?range=today|7d|30d|12m|all|custom` (with `&from=YYYY-MM-DD&to=YYYY-MM-DD` when `custom`, also remembered in localStorage)
+- `/` Home, `?range=today|7d|30d|12m|all|custom` (with `&from=YYYY-MM-DD&to=YYYY-MM-DD` when `custom`). The last pick is remembered in a cookie, so the server draws the right range on the first load
 - `/track/:spotifyTrackId`
 - `/artist/:name` (URL-encoded primary artist name, matching the plan's name grouping)
 - `/album/:artist/:album`
@@ -387,7 +387,7 @@ Per day over the overlap: what Spotify exported vs what DHM tracked.
   - **Undercount** (`tracked < export`): diagonal hatch in `--neg` from `tracked` up to `export` (time in Spotify's export that DHM missed).
   - **Overcount** (`tracked > export`): solid `--amber` from `export` up to `tracked` (extra time DHM counted).
 - Days off by more than 10% get a small `--text-2` dot above the bar. A quiet 13px legend (`Matched`, `Undercount`, `Overcount`) sits under the date labels.
-- Height 240 desktop, 180 phone. Over 90 days, aggregate to weeks so bars stay ≥ 4px wide. No horizontal scrolling.
+- Height 240 desktop, 180 phone. Over 90 days, aggregate to weeks so bars stay ≥ 4px wide, under the heading `By week`. No horizontal scrolling.
 - Tap-to-pin, horizontal scrub, and `‹` / `›` / `×` stepper work the same as day bars; label shows `Dec 3   Export 3h 12m   Tracked 3h 05m   −3.6%`.
 - Y-axis: 3 gridlines in `--line`, labels in hours, 13px `--text-3`.
 
@@ -595,7 +595,7 @@ Plan: tracked vs export minutes per day for the overlap, total % difference, exp
 - `Biggest gaps`: the 5 days with the largest absolute minute difference, as rows. These are where experiments start.
 - `Experiments`: the nine sessions from PLAN.md (seek, switch songs, long pause, repeat-one, early skip, crossfade, offline on phone, private session, switch devices). Each row: name, then either `Start` (records the start time; becomes `Stop`), `Waiting for export` (logged but not yet covered by an import), or the result: window, tracked, export, difference. Optional one-line note field per session.
 - Positive/negative colors appear only on difference figures here.
-- **Empty:** `Accuracy needs a Spotify export that overlaps days DHM tracked. Request your Extended streaming history from Spotify, then import it here.` Buttons: `Open Spotify privacy settings` (quiet, external) and `Import export` (secondary).
+- **Empty:** `Accuracy needs a Spotify export that overlaps days DHM tracked. Request your Extended streaming history from Spotify, then import it here.` Buttons: `Open Spotify privacy settings` (quiet, external) and `Import export` (secondary). `Experiments` still shows below: they have to be run before the export that measures them.
 
 ### Data
 
@@ -696,7 +696,7 @@ No padding zeros in text (`4h 3m`, not `4h 03m`); the counter pads because drums
 - Clock times by locale, overridable in Data → Display.
 - Every change says what it compares to: `−0.8% vs Spotify's export`.
 
-**Headings in use:** `Top`, `Recent plays`, `Now playing` (screen-reader only; the card's state line is visible), `Plays`, `Songs`, `Albums`, `Top song`, `Top album`, `Accuracy`, `By day`, `Biggest gaps`, `Experiments`, `Import`, `Tracker`, `Spotify`, `Rate limits`, `Display`. No subtitle lines under headings; the range switch already says the period.
+**Headings in use:** `Top`, `Recent plays`, `Now playing` (screen-reader only; the card's state line is visible), `Plays`, `Songs`, `Albums`, `Top song`, `Top album`, `Accuracy`, `By day` (`By week` past 90 days), `Biggest gaps`, `Experiments`, `Import`, `Tracker`, `Spotify`, `Rate limits`, `Display`. No subtitle lines under headings; the range switch already says the period.
 
 ## Mobile and PWA
 

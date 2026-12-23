@@ -40,7 +40,7 @@ including the branch to build on.
 | T-10 | Finish the [build plan](docs/superpowers/plans/2026-12-20-dhm-phase1.md) Task 0: a clickable prototype of every DESIGN.md page, made-up data only.             | Neon       | Prototype built and verified on branch `phase1`; preview running for review. |
 | T-04 | Finish the build plan Tasks 1–7: tracker, Spotify client, import, Listening queries, accuracy, experiments.                                                 | Neon       | Building in isolated worktree `phase1-t04` (`C:\Users\edwrdja\Documents\DHM.fm-t04`). Stop after Task 7. |
 | T-11 | Finish the build plan Task 7b: nine fixes from the review of T-04 (phantom listening, double counts, hidden outages).                                       | Neon       | In `DHM.fm-t04`, branch `phase1-t04`. Stop for review.                        |
-| T-05 | Finish the build plan Tasks 8–12 through Task 12 step 7: pages, live updates and motion, PWA, Docker, setup guide.                                          | Claude     | Taken over from Neon at the maintainer’s request (2026-12-23). Tasks 8–11 on `phase1`; Task 12 next. Stop for review. |
+| T-05 | Finish the build plan Tasks 8–12 through Task 12 step 7: pages, live updates and motion, PWA, Docker, setup guide.                                          | Claude     | Taken over from Neon at the maintainer’s request (2026-12-23). Tasks 8–11 built on `phase1`, ready for review: `npm run demo`. Task 12 (PWA, setup guide) is left. |
 
 ## Blocked
 

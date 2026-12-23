@@ -22,13 +22,15 @@ test('before connecting, the page offers Connect Spotify and shows the redirect 
   });
 });
 
-test('logging in stores the account', async () => {
-  await withServer({}, async (get, db) => {
+test('logging in stores the account and checks Spotify right away', async () => {
+  let polls = 0;
+  await withServer({ onPoll: () => polls++ }, async (get, db) => {
     const res = await get(`/callback?code=c&state=${await startLogin(get)}`);
     assert.equal(res.status, 302);
     assert.equal(res.headers.get('location'), '/');
     assert.equal(getSetting(db, 'refresh_token'), 'r');
     assert.equal(getSetting(db, 'owner_id'), 'me');
+    assert.equal(polls, 1);
   });
 });
 

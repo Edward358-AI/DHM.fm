@@ -33,7 +33,13 @@ export function setOffline(offline) {
   document.body.classList.toggle('is-offline', offline);
 }
 
+/** Another tab can have picked something else. The controls must say what the numbers show. */
 function syncControls(doc) {
+  for (const fields of document.querySelectorAll('[data-custom-range]')) {
+    // Unless someone is in the middle of picking dates.
+    if (fields.contains(document.activeElement) || !fields.querySelector('[data-custom-err]').hidden) continue;
+    fields.hidden = doc.querySelector(`[data-custom-range="${fields.dataset.customRange}"]`)?.hidden ?? true;
+  }
   for (const el of document.querySelectorAll('[data-range-select], [data-unit-select]')) {
     const { rangeSelect, unitSelect } = el.dataset;
     const attr = rangeSelect ? `data-range-select="${rangeSelect}"` : `data-unit-select="${unitSelect}"`;
@@ -97,8 +103,11 @@ async function swapWithMorph(doc, o) {
     row = document.querySelector('.play-title');
     if (row) row.style.viewTransitionName = 'song';
   });
-  await transition.finished.catch(() => {});
-  if (row) row.style.viewTransitionName = '';
+  transition.ready.catch(() => {}); // The browser skips the animation in a hidden tab. The swap still happens.
+  transition.finished.finally(() => {
+    if (row) row.style.viewTransitionName = '';
+  });
+  await transition.updateCallbackDone;
 }
 
 /**

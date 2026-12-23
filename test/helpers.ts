@@ -80,7 +80,7 @@ export function exportJson(n: number, firstEnd = Date.parse('2026-12-10T10:00:00
 export type Http = (path: string, init?: RequestInit) => Promise<Response>;
 
 export async function withServer(
-  o: { db?: DatabaseSync; tokenStatus?: number; status?: TrackerStatus; now?: number },
+  o: { db?: DatabaseSync; tokenStatus?: number; status?: TrackerStatus; now?: number; onPoll?: () => void },
   fn: (http: Http, db: DatabaseSync) => Promise<void>,
 ): Promise<void> {
   const db = o.db ?? openDb(':memory:');
@@ -93,7 +93,13 @@ export async function withServer(
     db,
     cfg,
     spotify: new SpotifyClient(db, cfg, fakeFetch),
-    poller: { status: () => o.status ?? idle(now) },
+    poller: {
+      status: () => o.status ?? idle(now),
+      runOnce: async () => {
+        o.onPoll?.();
+        return 5000;
+      },
+    },
     now: () => now,
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

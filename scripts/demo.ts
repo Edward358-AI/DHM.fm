@@ -1,5 +1,5 @@
 // The real app on made-up data: no Spotify, nothing saved. `npm run demo`, then http://127.0.0.1:8787
-// Songs play in real time through the real tracker, starting 40 s before the first one ends.
+// HOST=0.0.0.0 shares it with a phone on the same network. Songs play in real time through the real tracker, starting 40 s before the first one ends.
 import type { Config } from '../src/config.ts';
 import { insertPlay, openDb, setSetting } from '../src/db.ts';
 import { startExperiment, stopExperiment } from '../src/experiments.ts';
@@ -134,4 +134,4 @@ poller.start();
 const spotify = new SpotifyClient(db, cfg, async () => {
   throw new Error('The demo never talks to Spotify');
 });
-createServer({ db, cfg, spotify, poller }).listen(port, '127.0.0.1', () => console.log(`Demo on http://127.0.0.1:${port}`));
+createServer({ db, cfg, spotify, poller }).listen(port, process.env.HOST ?? '127.0.0.1', () => console.log(`Demo on http://127.0.0.1:${port}`));
