@@ -43,7 +43,6 @@ function isSamePlay(previous: Previous, item: RecentItem, items: RecentItem[]): 
     previous.source === 'live' &&
     previous.track_id === item.trackId &&
     previous.ms_played >= MIN_LISTED_MS &&
-    previous.ms_played < item.durationMs &&
     !items.some(
       (o) =>
         o.trackId === item.trackId &&
@@ -97,7 +96,7 @@ export function backstop(
     const previous = previousStmt.get(item.playedAt) as Previous | undefined;
     const free = previous ? item.playedAt - previous.ended_at : Infinity;
     if (previous && isSamePlay(previous, item, items)) {
-      const left = item.durationMs - previous.ms_played;
+      const left = Math.max(0, item.durationMs - previous.ms_played);
       // Checks are at most 30 s apart, so a longer part was only missed if the song played straight on.
       const unseen = left <= POLL_IDLE_MS + POLL_ACTIVE_MS || free <= left + CROSSFADE_MS ? Math.min(left, free) : 0;
       finishStmt.run(unseen, unseen > 0 ? item.playedAt : previous.ended_at, item.playedAt, previous.id);

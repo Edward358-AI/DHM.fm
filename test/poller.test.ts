@@ -276,6 +276,27 @@ test('a song Spotify lists twice is still two plays', () => {
   db.close();
 });
 
+test('a full play Spotify lists late, or a rewound one, is not added again', () => {
+  // Paused while it faded out, a song is listed once the next one plays on. A rewound one can be longer than the song.
+  for (const msPlayed of [200_002, 300_000]) {
+    const db = openDb(':memory:');
+    insertPlay(db, livePart(1_300_000, msPlayed));
+    const items = [recent('x', 1_455_000)];
+    assert.equal(backstop(db, items, null), 0);
+    assert.equal(backstop(db, items, null), 0);
+    assert.deepEqual(livePlays(db), [['x', 1_300_000 - msPlayed, 1_300_000, msPlayed]]);
+    db.close();
+  }
+});
+
+test('a missed repeat after a full play is still added', () => {
+  const db = openDb(':memory:');
+  insertPlay(db, livePart(1_200_000, 200_000));
+  assert.equal(backstop(db, [recent('x', 1_400_000), recent('x', 1_200_400)], null), 1);
+  assert.deepEqual(livePlays(db), [['x', 1_000_000, 1_200_000, 200_000], ['x', 1_200_000, 1_400_000, 200_000]]);
+  db.close();
+});
+
 test('backstop ignores the in-progress play', async () => {
   const db = openDb(':memory:');
   let now = 100_000;
