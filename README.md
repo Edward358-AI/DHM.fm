@@ -117,3 +117,7 @@ npm run demo
 ```
 
 Then open http://127.0.0.1:8787.
+
+## License
+
+[MIT](LICENSE). The Barlow fonts in `public/fonts` have their own license, the [SIL Open Font License](public/fonts/OFL.txt).
