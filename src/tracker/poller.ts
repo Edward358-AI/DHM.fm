@@ -14,6 +14,12 @@ const MIN_LISTED_MS = 30_000;
 const RESUME_MS = 300_000;
 // A missed song is found minutes after it ends, or once the same song playing again is over.
 const ANSWERS_KEPT_MS = 3_600_000;
+// Checks are at most 30 s apart, plus the time an answer takes.
+const CHECK_GAP_MS = 40_000;
+// Spotify lists a song as it ends. One that turns up later was played offline, where checks can't see it.
+const LISTED_LATE_MS = BACKSTOP_INTERVAL_MS + 60_000;
+// The listed plays that weren't counted, as JSON. The answers that ruled them out are gone after an hour or a restart.
+const NOT_PLAYED_KEY = 'not_played';
 // Holds a TrackerState as JSON. If that type changes, handle the old shape here: updates are when this is read.
 const STATE_KEY = 'tracker_state';
 
@@ -27,7 +33,8 @@ export type TrackerStatus = {
   lastPollAt: number | null;
 };
 
-type Answer = { at: number; said: string };
+/** No trackId means the check failed; null means nothing was playing. */
+type Answer = { at: number; said: string; trackId?: string | null };
 
 type Previous = {
   id: number;
@@ -52,14 +59,27 @@ function isSamePlay(previous: Previous, item: RecentItem, items: RecentItem[]): 
   );
 }
 
-/** Spotify's answers are the only way to tell why live tracking missed a song. */
-function logMissed(item: RecentItem, startedAt: number, answers: Answer[]): void {
+const itemKey = (item: RecentItem): string => `${item.trackId} ${item.playedAt}`;
+
+/** Whether the tracker was checking all through this time, and every answer was something other than this song. */
+function neverPlaying(trackId: string, startedAt: number, endedAt: number, answers: Answer[]): boolean {
+  const during = answers.filter((a) => a.at >= startedAt && a.at <= endedAt);
+  const times = [startedAt, ...during.map((a) => a.at), endedAt];
+  return (
+    during.length >= 2 &&
+    during.every((a) => a.trackId !== undefined && a.trackId !== trackId) &&
+    times.every((at, i) => i === 0 || at - times[i - 1] <= CHECK_GAP_MS)
+  );
+}
+
+/** Spotify's answers are the only way to tell why live tracking didn't see a song. */
+function logAnswers(label: string, item: RecentItem, startedAt: number, answers: Answer[]): void {
   const before = answers.filter((a) => a.at <= item.playedAt);
   if (before.length === 0) return;
   const counts = new Map<string, number>();
   for (const { at, said } of before) if (at >= startedAt) counts.set(said, (counts.get(said) ?? 0) + 1);
   const list = [...counts].map(([said, n]) => `${said} (${n}x)`).join(', ') || 'none';
-  console.log(`Missed live: ${item.trackName}, ended ${new Date(item.playedAt).toISOString()}. Spotify's answers: ${list}`);
+  console.log(`${label}: ${item.trackName}, ended ${new Date(item.playedAt).toISOString()}. Spotify's answers: ${list}`);
 }
 
 export function backstop(
@@ -67,6 +87,7 @@ export function backstop(
   items: RecentItem[],
   current: Current | null,
   answers: Answer[] = [],
+  listedAt: Map<string, number> = new Map(),
 ): number {
   // played_at is when a play ended. On repeat, the previous play ends as this one starts, so a match must be nearer the end.
   const matchStmt = db.prepare(
@@ -84,6 +105,7 @@ export function backstop(
   const finishStmt = db.prepare(
     'UPDATE plays SET ms_played = ms_played + ?, ended_at = ?, seen_until = ? WHERE id = ?',
   );
+  const notPlayed = new Set<string>(JSON.parse(getSetting(db, NOT_PLAYED_KEY) ?? '[]'));
   let added = 0;
   // Oldest first, so the play before each one is already stored.
   for (const item of items.toSorted((a, b) => a.playedAt - b.playedAt)) {
@@ -106,6 +128,17 @@ export function backstop(
       item.durationMs - free <= CROSSFADE_MS
         ? item.durationMs
         : Math.min(item.durationMs, Math.max(free, MIN_LISTED_MS));
+    const startedAt = item.playedAt - msPlayed;
+    const key = itemKey(item);
+    if (notPlayed.has(key)) continue;
+    const onTime = (listedAt.get(key) ?? Infinity) - item.playedAt <= LISTED_LATE_MS;
+    if (onTime && neverPlaying(item.trackId, startedAt, item.playedAt, answers)) {
+      notPlayed.add(key);
+      const listed = new Set(items.map(itemKey));
+      setSetting(db, NOT_PLAYED_KEY, JSON.stringify([...notPlayed].filter((k) => listed.has(k))));
+      logAnswers('Not counted', item, startedAt, answers);
+      continue;
+    }
     insertPlay(db, {
       trackId: item.trackId,
       trackName: item.trackName,
@@ -113,14 +146,14 @@ export function backstop(
       albumName: item.albumName,
       artistIds: item.artistIds,
       trackMs: item.durationMs,
-      startedAt: item.playedAt - msPlayed,
+      startedAt,
       endedAt: item.playedAt,
       msPlayed,
       source: 'backstop',
       estimated: true,
       seenUntil: null,
     });
-    logMissed(item, item.playedAt - msPlayed, answers);
+    logAnswers('Missed live', item, startedAt, answers);
     added++;
   }
   return added;
@@ -148,6 +181,8 @@ export class Poller {
   private nextBackstopAt = 0;
   private idleSince: number | null = null;
   private answers: Answer[] = [];
+  /** When each play on Spotify's list was first seen there. */
+  private listedAt = new Map<string, number>();
   private running = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<number> | null = null;
@@ -226,9 +261,9 @@ export class Poller {
     if (changes === 0) insertPlay(this.db, play);
   }
 
-  private keepAnswer(at: number, said: string): void {
+  private keepAnswer(at: number, said: string, trackId?: string | null): void {
     this.answers = this.answers.filter((a) => a.at > at - ANSWERS_KEPT_MS);
-    this.answers.push({ at, said });
+    this.answers.push({ at, said, trackId });
   }
 
   private async poll(): Promise<number> {
@@ -244,6 +279,7 @@ export class Poller {
         this.keepAnswer(
           t,
           sample.trackId === null ? 'nothing playing' : `${sample.isPlaying ? 'playing' : 'paused on'} ${sample.trackName}`,
+          sample.trackId,
         );
         this.lastPollAt = t;
         this.liveRetryAt = null;
@@ -295,7 +331,8 @@ export class Poller {
     if (!skipBackstop && t >= this.nextBackstopAt) {
       try {
         const recent = await this.source.recentlyPlayed();
-        backstop(this.db, recent, this.trackerState.current, this.answers);
+        this.listedAt = new Map(recent.map((i) => [itemKey(i), this.listedAt.get(itemKey(i)) ?? t]));
+        backstop(this.db, recent, this.trackerState.current, this.answers, this.listedAt);
         this.nextBackstopAt = t + BACKSTOP_INTERVAL_MS;
       } catch (err) {
         if (err instanceof RateLimited) {

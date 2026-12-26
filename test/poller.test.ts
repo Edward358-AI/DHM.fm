@@ -500,6 +500,66 @@ test('does not log songs from before the tracker started', async (ctx) => {
   assert.deepEqual(await missedLog(ctx, [[300_000, { at: 300_000, trackId: null }]], 290_000), []);
 });
 
+/** Checks as often as the poller asks to, from `from` to `until`. Track y is on pause unless `answer` says otherwise. */
+async function watch(
+  db: ReturnType<typeof openDb>,
+  until: number,
+  list: (now: number) => RecentItem[],
+  answer: (now: number) => Sample | Error = (now) => sample(now, 'y', 0, false),
+  from = 0,
+): Promise<void> {
+  let now = from;
+  const source: TrackerSource = {
+    async currentlyPlaying() {
+      const a = answer(now);
+      if (a instanceof Error) throw a;
+      return a;
+    },
+    async recentlyPlayed() {
+      return list(now);
+    },
+  };
+  const poller = new Poller(db, source, () => now);
+  while (now <= until) now += Math.max(1, await poller.runOnce());
+  await poller.stop();
+}
+
+const xEndsAt = (playedAt: number, listedAt = playedAt) => (now: number) => (now >= listedAt ? [recent('x', playedAt)] : []);
+
+test('a listed play is not counted when every check during it said something else', async (ctx) => {
+  const log = ctx.mock.method(console, 'log', () => {});
+  const db = openDb(':memory:');
+  await watch(db, 7_200_000, xEndsAt(1_190_000));
+  assert.deepEqual(livePlays(db), []);
+  // Still not after a restart, when the answers from back then are gone.
+  await watch(db, 7_800_000, xEndsAt(1_190_000), undefined, 7_230_000);
+  assert.deepEqual(livePlays(db), []);
+  assert.deepEqual(log.mock.calls.map((c) => c.arguments[0]), [
+    "Not counted: Track x, ended 1970-01-01T00:19:50.000Z. Spotify's answers: paused on Track y (7x)",
+  ]);
+  db.close();
+});
+
+test('a play that shows up on the list late is still counted', async (ctx) => {
+  ctx.mock.method(console, 'log', () => {});
+  const db = openDb(':memory:');
+  await watch(db, 3_600_000, xEndsAt(1_190_000, 2_400_000));
+  assert.deepEqual(livePlays(db), [['x', 990_000, 1_190_000, 200_000]]);
+  db.close();
+});
+
+test('a listed play is still counted when a check failed, or the song itself showed up', async (ctx) => {
+  ctx.mock.method(console, 'log', () => {});
+  ctx.mock.method(console, 'error', () => {});
+  const during = (now: number) => now > 1_050_000 && now < 1_100_000;
+  for (const odd of [() => new Error('returned 502'), (now: number) => sample(now, 'x', 0, false)]) {
+    const db = openDb(':memory:');
+    await watch(db, 3_600_000, xEndsAt(1_190_000), (now) => (during(now) ? odd(now) : sample(now, 'y', 0, false)));
+    assert.deepEqual(livePlays(db), [['x', 990_000, 1_190_000, 200_000]]);
+    db.close();
+  }
+});
+
 test('the state saved by an older version still loads', async () => {
   const db = openDb(':memory:');
   const { artistIds, trackName, artistName, albumName, durationMs } = sample(0, 'x', 0);
